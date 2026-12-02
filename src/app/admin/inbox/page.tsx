@@ -109,6 +109,69 @@ export default function AdminInbox() {
     setDrafts((d) => ({ ...d, [id]: { ...d[id], ...p } }));
   }
 
+  async function filterWithAI() {
+    setBusy("ai-filter");
+    setError(null);
+    setRobot("A filtrar duplicados e vídeos irrelevantes com IA…");
+    try {
+      const { data } = await getBrowserClient().auth.getSession();
+      const res = await fetch("/api/admin/inbox-filter", {
+        method: "POST",
+        headers: { authorization: `Bearer ${data.session?.access_token ?? ""}` },
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        checked?: number;
+        rejectedDuplicates?: number;
+        rejectedJunk?: number;
+        rejectedAI?: number;
+        kept?: number;
+      };
+      if (!json.ok) {
+        setError(json.error ?? "AI filter failed.");
+        setRobot(null);
+      } else {
+        setRobot(
+          `Filtro IA concluído (${json.checked} analisados): removidos ${json.rejectedDuplicates} duplicados, ${json.rejectedJunk} spam/covers, ${json.rejectedAI} pela IA · ficaram ${json.kept} válidos.`,
+        );
+        setReload((n) => n + 1);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+      setRobot(null);
+    }
+    setBusy(null);
+  }
+
+  async function upgradeCovers() {
+    setBusy("covers");
+    setError(null);
+    setRobot("A atribuir capas HD automaticamente aos vídeos do catálogo…");
+    try {
+      const { data } = await getBrowserClient().auth.getSession();
+      const res = await fetch("/api/admin/auto-cover", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${data.session?.access_token ?? ""}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ backfill: true }),
+      });
+      const json = (await res.json()) as { ok?: boolean; error?: string; checked?: number; updated?: number };
+      if (!json.ok) {
+        setError(json.error ?? "Auto-cover failed.");
+        setRobot(null);
+      } else {
+        setRobot(`Capas HD concluídas: ${json.updated} de ${json.checked} vídeos atualizados com capa HD.`);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+      setRobot(null);
+    }
+    setBusy(null);
+  }
+
   async function approve(item: InboxItem) {
     const d = drafts[item.id];
     if (!d.title.trim()) {
@@ -118,6 +181,22 @@ export default function AdminInbox() {
     setBusy(item.id);
     setError(null);
     const supabase = getBrowserClient();
+    let bestCover = item.thumbnail_url;
+    try {
+      const { data: sess } = await supabase.auth.getSession();
+      const cRes = await fetch("/api/admin/auto-cover", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${sess.session?.access_token ?? ""}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ url: item.url }),
+      });
+      const cJson = (await cRes.json()) as { ok?: boolean; cover?: string | null };
+      if (cJson.ok && cJson.cover) bestCover = cJson.cover;
+    } catch {
+      // fallback to existing thumbnail
+    }
     const { data, error } = await supabase
       .from("videos")
       .insert({
@@ -127,7 +206,8 @@ export default function AdminInbox() {
         era_slug: d.era_slug || null,
         event: d.event.trim() || null,
         date: d.date || null,
-        thumbnail_url: item.thumbnail_url,
+        thumbnail_url: bestCover,
+        poster_url: bestCover,
       })
       .select("id")
       .single();
@@ -181,6 +261,12 @@ export default function AdminInbox() {
         <div className="flex flex-wrap gap-2">
           <button onClick={findNow} disabled={robot?.startsWith("Looking") || robot?.startsWith("Starting")} className={btnCls}>
             🔎 Find new videos now
+          </button>
+          <button onClick={filterWithAI} disabled={busy !== null} className={btnGhostCls}>
+            ✨ Filtrar Inbox com IA
+          </button>
+          <button onClick={upgradeCovers} disabled={busy !== null} className={btnGhostCls}>
+            🖼️ Capas HD Automáticas
           </button>
           {(["pending", "rejected", "approved"] as Tab[]).map((t) => (
             <button
