@@ -217,6 +217,14 @@ export default function MusicPlayer() {
   // The hidden player must stay mounted everywhere; only the UI hides on /admin.
   const showUI = !pathname.startsWith("/admin") && tracks.length > 0;
 
+  useEffect(() => {
+    const onDrawer = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== "music") setOpen(false);
+    };
+    window.addEventListener("gf:drawer", onDrawer);
+    return () => window.removeEventListener("gf:drawer", onDrawer);
+  }, []);
+
   return (
     <>
       {/* Hidden audio player — kept off-screen but present so audio persists. */}
@@ -227,12 +235,18 @@ export default function MusicPlayer() {
       {showUI && (
         <>
           <button
-            onClick={() => setOpen((o) => !o)}
+            onClick={() => {
+              setOpen((o) => {
+                const next = !o;
+                if (next) window.dispatchEvent(new CustomEvent("gf:drawer", { detail: "music" }));
+                return next;
+              });
+            }}
             aria-label={open ? "Close music" : "Open music"}
-            className="fixed bottom-20 right-[5.25rem] z-50 flex h-14 w-14 items-center justify-center rounded-full bg-accent text-black shadow-[0_0_28px_-4px_var(--accent)] transition-transform hover:scale-105 md:bottom-6 md:right-[5.75rem]"
+            className="fixed bottom-20 right-[4.5rem] z-50 flex h-12 w-12 items-center justify-center rounded-full bg-accent text-black shadow-[0_0_24px_-4px_var(--accent)] transition-transform hover:scale-105 md:bottom-6 md:right-[5.25rem] md:h-13 md:w-13"
           >
             {track ? (
-              <Vinyl cover={track.cover} playing={playing} size={56} />
+              <Vinyl cover={track.cover} playing={playing} size={48} />
             ) : (
               <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M9 17.5a2.5 2.5 0 1 1-2.5-2.5c.4 0 .77.09 1.1.24V6l9-2v9.5a2.5 2.5 0 1 1-2.5-2.5c.4 0 .77.09 1.1.24V6.3L9 7.7v9.8Z" />
