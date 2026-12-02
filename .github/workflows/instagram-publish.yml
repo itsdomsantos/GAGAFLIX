@@ -1,0 +1,33 @@
+name: Instagram publish approved
+
+# Dispatched automatically when the owner clicks "Autorizar e Postar" in
+# gagaflix.com/admin/automation (uses the repo's existing Instagram secrets).
+on:
+  workflow_dispatch:
+    inputs:
+      queue_id:
+        description: "UUID of the approved row in public.social_queue"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Publish approved item to Instagram
+        run: node --no-warnings automation/social/publish-queue.mjs --id "${{ inputs.queue_id }}"
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+          INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}

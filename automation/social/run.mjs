@@ -28,6 +28,7 @@ import { instagramConfigured, postCarousel, postImage, postReel } from "./instag
 import { enrich, freshNews, newsKey, sameStory, sentences } from "./news.mjs";
 import { openBrowser, renderCards, thumbCandidates } from "./render.mjs";
 import { renderSiteReel } from "./site-reel.mjs";
+import { renderNewsReel, renderPerformanceReel } from "./real-reel.mjs";
 import { photosForStory } from "./photos.mjs";
 import { hostFile, loadState, saveState } from "./state.mjs";
 
@@ -45,7 +46,8 @@ const today = opt("--today") || new Date().toISOString().slice(0, 10);
 const now = opt("--today") ? new Date(`${today}T17:00:00Z`) : new Date();
 const year = Number(today.slice(0, 4));
 const db = adminClient();
-const live = !flag("--dry-run") && instagramConfigured() && Boolean(db);
+const autoPublish = flag("--auto-publish");
+const live = !flag("--dry-run") && Boolean(db);
 const outDir = join(ROOT, "out/social", `${today}-${slot}-${now.getUTCHours()}h`);
 
 /* ---------------- helpers ---------------- */
@@ -119,26 +121,58 @@ function photoFor(text, data, state) {
 }
 const imagesOf = ({ video, era }) => [...(video ? thumbCandidates(video) : []), era?.image].filter(Boolean);
 
-/* ---------------- publishing ---------------- */
+/* ---------------- publishing (approval-gated) ---------------- */
 
-async function ship({ kind, files, caption, video }) {
+async function ship({ kind, title, files, caption, video }) {
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, "caption.txt"), caption + "\n");
   console.log(`\n── ${slot} · ${kind} ──\n${caption}\n\nfiles:\n${[...(video ? [video] : []), ...files].map((f) => "  " + f).join("\n")}`);
-  summary(`## 📸 Instagram · ${slot} · ${kind} · ${today}\n${live ? "Published." : "**Dry run** — nothing published. Download the images from this run's artifacts."}\n\n\`\`\`\n${caption}\n\`\`\``);
   if (!live) {
-    console.log("\n(dry run — nothing published)");
+    summary(`## 📸 Instagram · ${slot} · ${kind} · ${today}\n**Dry run** — nothing staged or published.\n\n\`\`\`\n${caption}\n\`\`\``);
+    console.log("\n(dry run — nothing staged)");
     return null;
   }
-  const folder = `${today}-${kind}-${Date.now().toString(36)}`;
+
+  const folder = `queue/${today}-${kind}-${Date.now().toString(36)}`;
   const urls = [];
   for (const f of files) urls.push(await hostFile(db, f, folder));
-  let id;
-  if (video) id = await postReel(await hostFile(db, video, folder), caption, urls[0]);
-  else if (urls.length === 1) id = await postImage(urls[0], caption);
-  else id = await postCarousel(urls, caption);
-  console.log(`✓ published to Instagram (${id})`);
-  return id;
+  const videoUrl = video ? await hostFile(db, video, folder) : null;
+
+  // Direct publish only when explicitly forced with --auto-publish
+  if (autoPublish && instagramConfigured()) {
+    let id;
+    if (videoUrl) id = await postReel(videoUrl, caption, urls[0]);
+    else if (urls.length === 1) id = await postImage(urls[0], caption);
+    else id = await postCarousel(urls, caption);
+    console.log(`✓ published directly to Instagram (${id})`);
+    summary(`## 📸 Instagram · ${slot} · ${kind} · ${today}\nPublished directly (${id}).\n\n\`\`\`\n${caption}\n\`\`\``);
+    return id;
+  }
+
+  // Default: stage into public.social_queue for explicit owner approval in /admin/automation
+  const mediaType = videoUrl ? "video" : urls.length > 1 ? "carousel" : "image";
+  const mediaUrl = videoUrl ?? (urls.length > 1 ? JSON.stringify(urls) : urls[0]);
+  const cleanTitle = (title || caption.split("\n")[0] || `${kind} · ${today}`).slice(0, 140);
+
+  const { data: row, error } = await db
+    .from("social_queue")
+    .insert({
+      kind,
+      title: cleanTitle,
+      caption,
+      media_url: mediaUrl,
+      media_type: mediaType,
+      status: "pending",
+    })
+    .select("id")
+    .single();
+  if (error) throw new Error(`social_queue insert failed: ${error.message}`);
+
+  console.log(`✓ staged to /admin/automation approval queue (${row.id})`);
+  summary(
+    `## ⏳ Staged for approval · ${slot} · ${kind} · ${today}\nOpen **gagaflix.com/admin/automation** to preview and click **Autorizar e Postar**.\n\nQueue ID: \`${row.id}\`\n\n\`\`\`\n${caption}\n\`\`\``,
+  );
+  return row.id;
 }
 
 /* ---------------- news ---------------- */
@@ -452,9 +486,117 @@ async function reelPost(data, state, browser) {
   return null;
 }
 
+/* ---------------- real-media reels ---------------- */
+
+async function liveReelPost(data, state) {
+  const candidates = data.videos
+    .filter((v) => (v.type === "live" || v.type === "mv") && /youtu\.?be/.test(v.url || ""))
+    .filter((v) => !state.posted[`live-reel:${v.id}`]);
+  const pool = candidates.filter((v) => v.type === "live");
+  const list = pool.length ? pool : candidates;
+  if (!list.length) return null;
+
+  // Pick a fresh video deterministically per day, preferring newer/popular entries
+  const video = list[dayNumber % list.length];
+  const era = data.eras.find((e) => e.slug === video.era_slug) ?? null;
+  const rendered = await renderPerformanceReel({ video, era, outDir });
+  if (!rendered) {
+    console.warn("Could not render live performance reel (YouTube download unavailable).");
+    return null;
+  }
+
+  const cleanTitle = video.title.replace(/^Lady Gaga\s*[-—–:]\s*/i, "").trim();
+  const caption = [
+    `${cleanTitle} 🖤`,
+    "",
+    era ? `Relive ${theEra(era.name)} — full performance streaming free on GAGAFLIX · link in bio` : "Watch the full performance free on GAGAFLIX · link in bio",
+    "",
+    NOTE,
+    "",
+    hashtags("#GagaFlix", "#LadyGagaLive", era && tagOf(era.name)),
+  ].join("\n");
+
+  const id = await ship({
+    kind: "live-reel",
+    title: cleanTitle,
+    files: [rendered.cover],
+    video: rendered.video,
+    caption,
+  });
+  return {
+    id,
+    mark: () => {
+      state.posted[`live-reel:${video.id}`] = now.toISOString();
+    },
+  };
+}
+
+async function newsReelPost(data, state, browser) {
+  const stories = await freshNews(state, now);
+  console.log(`${stories.length} fresh Gaga stories for news-reel`);
+  if (!stories.length) return null;
+  const story = await enrich(stories[0]);
+  const found = photoFor(`${story.title} ${story.summary}`, data, state);
+  const current = [...data.eras].sort((a, b) => b.sort - a.sort)[0] ?? null;
+  const match = found.named ? found : { video: found.video, era: current, untagged: true };
+  const avoid = new Set(state.recentPhotos ?? []);
+  const free = await photosForStory(story.title, avoid);
+  const imageUrl = [...(ARTICLE_IMAGES ? articlePhoto(story.articleImage) : []), ...free.map((f) => f.url), match.era?.image].filter(Boolean)[0] ?? null;
+
+  const rendered = await renderNewsReel({
+    story,
+    era: match.era,
+    video: match.video,
+    imageUrl,
+    outDir,
+  });
+  if (!rendered) {
+    console.warn("News reel render fell back to static news card.");
+    return newsPost(data, state, browser);
+  }
+
+  const caption = [
+    `${story.title} 📰`,
+    ...(story.summary ? ["", story.summary] : []),
+    "",
+    `Source: ${story.outlet}.`,
+    "Every Lady Gaga era, video and moment on GAGAFLIX · link in bio",
+    "",
+    NOTE,
+    "",
+    hashtags("#GagaNews", "#GagaFlix", !match.untagged && match.era && tagOf(match.era.name)),
+  ].join("\n");
+
+  const id = await ship({
+    kind: "news-reel",
+    title: story.title,
+    files: [rendered.cover],
+    video: rendered.video,
+    caption,
+  });
+  return {
+    id,
+    mark: () => {
+      state.posted[newsKey(story.url)] = now.toISOString();
+      state.recentNews = [...(state.recentNews ?? []), { title: story.title, at: now.toISOString() }]
+        .filter((r) => now - new Date(r.at) < 10 * 864e5)
+        .slice(-80);
+    },
+  };
+}
+
 /* ---------------- main ---------------- */
 
-const FORMATS = { news: newsPost, today: todayPost, new: newPost, vault: vaultPost, era: eraPost, reel: reelPost };
+const FORMATS = {
+  news: newsPost,
+  "news-reel": newsReelPost,
+  "live-reel": liveReelPost,
+  today: todayPost,
+  new: newPost,
+  vault: vaultPost,
+  era: eraPost,
+  reel: reelPost,
+};
 
 async function main() {
   const data = await loadSiteData(db);
@@ -486,8 +628,12 @@ async function main() {
       }
     } else {
       const fn = FORMATS[slot];
-      if (!fn) throw new Error(`Unknown slot "${slot}" — use news, extra, today, new, vault, era or reel`);
+      if (!fn) throw new Error(`Unknown slot "${slot}" — use live-reel, news-reel, news, extra, today, new, vault, era or reel`);
       result = await fn(data, state, browser);
+      if (!result && slot === "live-reel") {
+        console.log("Falling back from live-reel to extra slot.");
+        result = (await todayPost(data, state, browser)) ?? (await newPost(data, state, browser)) ?? (await vaultPost(data, state, browser));
+      }
     }
   } finally {
     await browser.close();

@@ -19,7 +19,7 @@
   /* photo layers */
   .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .yt-hq { transform: scale(1.34); } /* hqdefault thumbnails are letterboxed 4:3 — crop the bars */
-  .shade-bottom { background: linear-gradient(180deg, rgba(10,10,13,0) 30%, rgba(10,10,13,.55) 55%, rgba(10,10,13,.94) 78%, #0a0a0d 100%); }
+  .shade-bottom { background: linear-gradient(180deg, rgba(10,10,13,0) 42%, rgba(10,10,13,.42) 66%, rgba(10,10,13,.84) 88%, rgba(10,10,13,.94) 100%); }
   .shade-top { background: linear-gradient(180deg, rgba(10,10,13,.75) 0%, rgba(10,10,13,0) 22%); }
   .tint { mix-blend-mode: soft-light; opacity: .55; }
   .glow { background: radial-gradient(90% 60% at 50% 105%, color-mix(in srgb, var(--a) 55%, transparent), transparent 70%); opacity: .55; }
@@ -160,7 +160,7 @@ const CARDS = {
     return `
       ${photo(d.image, d.imagePos || "50% 30%")}
       <div class="fill shade-top"></div>
-      <div class="fill" style="background: linear-gradient(180deg, rgba(10,10,13,0) 22%, rgba(10,10,13,.6) 45%, rgba(10,10,13,.95) 68%, #0a0a0d 100%)"></div>
+      <div class="fill" style="background: linear-gradient(180deg, rgba(10,10,13,0) 40%, rgba(10,10,13,.48) 66%, rgba(10,10,13,.86) 88%, rgba(10,10,13,.95) 100%)"></div>
       <div class="fill glow"></div>
       <div class="top">
         <span class="pill"><span class="dot"></span>Gaga news</span>

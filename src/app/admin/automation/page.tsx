@@ -18,10 +18,11 @@ interface QueueItem {
 }
 
 const ACTIONS: { action: AutomationAction; label: string; hint: string; instagram: boolean }[] = [
+  { action: "live-reel", label: "🎬 Gerar Performance Reel (Fila)", hint: "Cria um Reel 9:16 com atuação real da Lady Gaga (áudio original + outro GAGAFLIX) e mete-o na Fila de Aprovação (~3 min).", instagram: false },
+  { action: "news-reel", label: "🎙️ Gerar News Reel (Fila)", hint: "Cria um Reel 9:16 de notícia com voz ElevenLabs/fallback + outro GAGAFLIX e mete-o na Fila de Aprovação (~3 min).", instagram: false },
+  { action: "news", label: "📰 Gerar News Card (Fila)", hint: "Cria um card full-bleed com a notícia mais recente da Lady Gaga e mete-o na Fila de Aprovação (~2 min).", instagram: false },
+  { action: "extra", label: "✨ Gerar Extra / Aniversário (Fila)", hint: "Aniversário do dia, novos vídeos no catálogo ou destaque de Era — tudo vai para a Fila de Aprovação (~2 min).", instagram: false },
   { action: "catalog", label: "🔎 Find new videos now", hint: "Reads the YouTube channels right now. New videos land in the Inbox for you to approve (~1 min).", instagram: false },
-  { action: "news", label: "📰 Post a news story now", hint: "Picks the freshest Lady Gaga story not posted yet and puts it on Instagram (~3 min).", instagram: true },
-  { action: "extra", label: "✨ Post today's extra", hint: "Today's anniversary / calendar date, else the videos just added, else a promo (~3 min).", instagram: true },
-  { action: "reel", label: "🎬 Make the site reel (draft)", hint: "Films the live site on a phone (~6 min). Never posted: download it from the run (link in its summary) to edit and post yourself.", instagram: false },
   { action: "trailer", label: "🎞️ Make the YouTube trailer", hint: "Renders the 60 s 4K trailer from the live site (~30 min). Download it from the run's Artifacts — nothing is uploaded to YouTube.", instagram: false },
 ];
 
@@ -135,8 +136,8 @@ export default function AdminAutomation() {
         : action === "trailer"
           ? "Rendering — in ~30 min open the run below → Artifacts → gagaflix-trailer."
         : test
-          ? "Test run started — the images will be in the run's “Artifacts” on GitHub."
-          : "Started — it will be on Instagram in a few minutes.",
+          ? "Test run started — rendered only (not staged to the approval queue)."
+          : "A gerar na cloud — vai aparecer na Fila de Aprovação acima em ~2-3 min.",
     );
     setTimeout(() => setTick((n) => n + 1), 4000); // GitHub needs a moment to list the new run
   }
@@ -145,9 +146,8 @@ export default function AdminAutomation() {
     <div>
       <h1 className="font-display text-4xl chrome-text">Automation</h1>
       <p className="mt-2 max-w-2xl text-sm text-muted">
-        These run on their own every day (videos 05:23 UTC · Instagram 11:37, 17:07 and 20:37 UTC). Use the
-        buttons to run one right now. Until Instagram is connected, Instagram buttons only render the post
-        (test mode).
+        Corre 24/7 na cloud via GitHub Actions (vídeos 05:23 UTC · Instagram 10:30, 17:30 e 21:00 UTC). Nada vai para o
+        Instagram sem a tua aprovação na fila abaixo.
       </p>
 
       <label className="mt-6 inline-flex cursor-pointer items-center gap-3 text-sm">
@@ -196,6 +196,19 @@ export default function AdminAutomation() {
                       playsInline
                       className="max-h-80 w-full rounded-md bg-black object-contain"
                     />
+                  ) : item.media_type === "carousel" ? (
+                    <div className="flex gap-2 overflow-x-auto pb-1">
+                      {(() => {
+                        try {
+                          return (JSON.parse(item.media_url) as string[]).map((u, idx) => (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img key={idx} src={u} alt={`${item.title} ${idx + 1}`} className="h-72 w-auto shrink-0 rounded-md bg-black object-contain" />
+                          ));
+                        } catch {
+                          return null;
+                        }
+                      })()}
+                    </div>
                   ) : (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={item.media_url} alt={item.title} className="max-h-80 w-full rounded-md bg-black object-contain" />

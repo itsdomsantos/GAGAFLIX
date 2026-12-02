@@ -9,6 +9,8 @@ const API = `https://api.github.com/repos/${REPO}/actions`;
 
 export const AUTOMATIONS = {
   catalog: { workflow: "catalog-robot.yml", label: "Find new videos" },
+  "live-reel": { workflow: "instagram-autopilot.yml", label: "Instagram · live reel", slot: "live-reel" },
+  "news-reel": { workflow: "instagram-autopilot.yml", label: "Instagram · news reel", slot: "news-reel" },
   news: { workflow: "instagram-autopilot.yml", label: "Instagram · news", slot: "news" },
   extra: { workflow: "instagram-autopilot.yml", label: "Instagram · extra", slot: "extra" },
   reel: { workflow: "instagram-autopilot.yml", label: "Instagram · site reel", slot: "reel" },
@@ -43,6 +45,19 @@ export async function dispatch(key: AutomationKey, test: boolean): Promise<void>
   }
 }
 
+export async function dispatchPublishQueue(queueId: string): Promise<void> {
+  const res = await fetch(`${API}/workflows/instagram-publish.yml/dispatches`, {
+    method: "POST",
+    headers: headers(),
+    body: JSON.stringify({ ref: "main", inputs: { queue_id: queueId } }),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new Error(`GitHub ${res.status}: ${body.message ?? "publish dispatch failed"}`);
+  }
+}
+
 export interface RunSummary {
   id: number;
   workflow: string;
@@ -57,7 +72,7 @@ export interface RunSummary {
 
 /** The latest runs of the two automation workflows, newest first. */
 export async function recentRuns(): Promise<RunSummary[]> {
-  const files = ["catalog-robot.yml", "instagram-autopilot.yml", "trailer.yml"];
+  const files = ["catalog-robot.yml", "instagram-autopilot.yml", "instagram-publish.yml", "trailer.yml"];
   const lists = await Promise.all(
     files.map(async (f) => {
       const res = await fetch(`${API}/workflows/${f}/runs?per_page=8`, { headers: headers(), cache: "no-store" });

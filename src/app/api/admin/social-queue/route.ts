@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dispatchPublishQueue, hasGithubToken } from "@/lib/github";
 import { getServerClient, hasSupabase } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
@@ -12,53 +13,73 @@ async function requireAdmin(request: Request) {
   return !error && data.user ? supabase : null;
 }
 
-/** Publishes an approved Reel or Image to Instagram via Meta Graph API when IG env vars are configured. */
-async function publishToInstagram(item: { media_url: string; media_type: string; caption: string }) {
-  const igUserId = process.env.IG_USER_ID || process.env.INSTAGRAM_ACCOUNT_ID;
+async function waitContainer(id: string, token: string) {
+  for (let i = 0; i < 15; i++) {
+    await new Promise((r) => setTimeout(r, 4000));
+    const sRes = await fetch(
+      `https://graph.facebook.com/v21.0/${id}?fields=status_code&access_token=${encodeURIComponent(token)}`,
+    );
+    const sJson = (await sRes.json()) as { status_code?: string };
+    if (sJson.status_code === "FINISHED") return;
+    if (sJson.status_code === "ERROR") throw new Error("Instagram rejected the media during processing");
+  }
+}
+
+/** Publishes an approved Reel, Image, or Carousel directly via Meta Graph API when IG env vars are on Vercel. */
+async function publishDirectToInstagram(item: { media_url: string; media_type: string; caption: string }) {
+  const igUserId = process.env.IG_USER_ID || process.env.INSTAGRAM_USER_ID || process.env.INSTAGRAM_ACCOUNT_ID;
   const token = process.env.IG_ACCESS_TOKEN || process.env.INSTAGRAM_ACCESS_TOKEN;
-  if (!igUserId || !token) {
-    return { published: false, note: "Approved in queue (set IG_USER_ID & IG_ACCESS_TOKEN in Vercel to auto-publish on click)." };
-  }
+  if (!igUserId || !token) return null;
 
-  const isVideo = item.media_type === "video";
-  const createParams = new URLSearchParams({
-    caption: item.caption,
-    access_token: token,
-    ...(isVideo
-      ? { media_type: "REELS", video_url: item.media_url }
-      : { image_url: item.media_url }),
-  });
+  let creationId: string;
 
-  const cRes = await fetch(`https://graph.facebook.com/v21.0/${igUserId}/media`, {
-    method: "POST",
-    body: createParams,
-  });
-  const cJson = (await cRes.json()) as { id?: string; error?: { message?: string } };
-  if (!cRes.ok || !cJson.id) {
-    throw new Error(cJson.error?.message ?? "Meta media container creation failed");
-  }
-
-  // Wait briefly for video processing if Reel
-  if (isVideo) {
-    for (let i = 0; i < 12; i++) {
-      await new Promise((r) => setTimeout(r, 4000));
-      const sRes = await fetch(
-        `https://graph.facebook.com/v21.0/${cJson.id}?fields=status_code&access_token=${encodeURIComponent(token)}`,
-      );
-      const sJson = (await sRes.json()) as { status_code?: string };
-      if (sJson.status_code === "FINISHED") break;
-      if (sJson.status_code === "ERROR") throw new Error("Instagram rejected the video during processing");
+  if (item.media_type === "carousel") {
+    const urls = JSON.parse(item.media_url) as string[];
+    const childIds: string[] = [];
+    for (const url of urls) {
+      const r = await fetch(`https://graph.facebook.com/v21.0/${igUserId}/media`, {
+        method: "POST",
+        body: new URLSearchParams({ image_url: url, is_carousel_item: "true", access_token: token }),
+      });
+      const j = (await r.json()) as { id?: string; error?: { message?: string } };
+      if (!r.ok || !j.id) throw new Error(j.error?.message ?? "Carousel slide creation failed");
+      childIds.push(j.id);
     }
+    const cRes = await fetch(`https://graph.facebook.com/v21.0/${igUserId}/media`, {
+      method: "POST",
+      body: new URLSearchParams({
+        media_type: "CAROUSEL",
+        children: childIds.join(","),
+        caption: item.caption,
+        access_token: token,
+      }),
+    });
+    const cJson = (await cRes.json()) as { id?: string; error?: { message?: string } };
+    if (!cRes.ok || !cJson.id) throw new Error(cJson.error?.message ?? "Carousel container creation failed");
+    creationId = cJson.id;
+  } else {
+    const isVideo = item.media_type === "video";
+    const createParams = new URLSearchParams({
+      caption: item.caption,
+      access_token: token,
+      ...(isVideo ? { media_type: "REELS", video_url: item.media_url } : { image_url: item.media_url }),
+    });
+    const cRes = await fetch(`https://graph.facebook.com/v21.0/${igUserId}/media`, {
+      method: "POST",
+      body: createParams,
+    });
+    const cJson = (await cRes.json()) as { id?: string; error?: { message?: string } };
+    if (!cRes.ok || !cJson.id) throw new Error(cJson.error?.message ?? "Meta media container creation failed");
+    if (isVideo) await waitContainer(cJson.id, token);
+    creationId = cJson.id;
   }
 
   const pRes = await fetch(`https://graph.facebook.com/v21.0/${igUserId}/media_publish`, {
     method: "POST",
-    body: new URLSearchParams({ creation_id: cJson.id, access_token: token }),
+    body: new URLSearchParams({ creation_id: creationId, access_token: token }),
   });
   const pJson = (await pRes.json()) as { id?: string; error?: { message?: string } };
-  if (!pRes.ok || !pJson.id) {
-    throw new Error(pJson.error?.message ?? "Meta media_publish failed");
-  }
+  if (!pRes.ok || !pJson.id) throw new Error(pJson.error?.message ?? "Meta media_publish failed");
   return { published: true, igMediaId: pJson.id };
 }
 
@@ -74,12 +95,6 @@ export async function GET(request: Request) {
   return NextResponse.json({ ok: true, items: data ?? [] });
 }
 
-/**
- * POST /api/admin/social-queue
- * Actions:
- *  - { action: "authorize", id, caption? } -> approves & publishes to Instagram
- *  - { action: "reject", id } -> marks rejected
- */
 export async function POST(request: Request) {
   const supabase = await requireAdmin(request);
   if (!supabase) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
@@ -111,23 +126,52 @@ export async function POST(request: Request) {
 
   const finalCaption = body.caption !== undefined ? body.caption : item.caption;
   try {
-    const result = await publishToInstagram({
+    const direct = await publishDirectToInstagram({
       media_url: item.media_url,
       media_type: item.media_type,
       caption: finalCaption,
     });
+
+    if (direct?.published) {
+      await supabase
+        .from("social_queue")
+        .update({
+          caption: finalCaption,
+          status: "published",
+          ig_media_id: direct.igMediaId,
+          error: null,
+          reviewed_at: new Date().toISOString(),
+          published_at: new Date().toISOString(),
+        })
+        .eq("id", body.id);
+      return NextResponse.json({ ok: true, published: true, igMediaId: direct.igMediaId });
+    }
+
+    // Mark approved first so GitHub Action publisher is authorized to post it
     await supabase
       .from("social_queue")
       .update({
         caption: finalCaption,
-        status: result.published ? "published" : "approved",
-        ig_media_id: result.igMediaId ?? null,
+        status: "approved",
         error: null,
         reviewed_at: new Date().toISOString(),
-        published_at: result.published ? new Date().toISOString() : null,
       })
       .eq("id", body.id);
-    return NextResponse.json({ ok: true, ...result });
+
+    if (hasGithubToken()) {
+      await dispatchPublishQueue(body.id);
+      return NextResponse.json({
+        ok: true,
+        published: false,
+        note: "Autorizado! GitHub Actions está a publicar no @gagaflixofficial (~15s) ✓",
+      });
+    }
+
+    return NextResponse.json({
+      ok: true,
+      published: false,
+      note: "Autorizado na fila (configura INSTAGRAM_ACCESS_TOKEN ou GITHUB_DISPATCH_TOKEN para publicar automaticamente).",
+    });
   } catch (err) {
     const msg = (err as Error).message;
     await supabase.from("social_queue").update({ error: msg }).eq("id", body.id);

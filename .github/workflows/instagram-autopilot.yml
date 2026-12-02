@@ -1,44 +1,43 @@
 name: Instagram autopilot
 
-# Three posts a day (UTC; Lisbon = UTC+0 in winter, UTC+1 in summer):
-#   11:37  news   — a Lady Gaga story (Lady Gaga Now first, then Billboard, Variety…)
-#   17:07  extra  — "N years ago today" / "Today: …" (timeline + LGN calendar), else
-#                   the videos just added to GAGAFLIX, else a promo (vault · era · site reel)
-#   20:37  news   — a different story (never the same one twice)
-# A news slot with no fresh story simply skips.
+# Three daily cloud slots (UTC; Lisbon = UTC+0 winter, UTC+1 summer):
+#   10:30  news      — full-bleed Lady Gaga news card (never repeats stories)
+#   17:30  live-reel — main slot: 9:16 real-footage Lady Gaga Performance Reel
+#                      (original live audio + 2.5s metallic GAGAFLIX outro)
+#   21:00  news-reel — breaking news 9:16 Reel (ElevenLabs female voiceover +
+#                      automatic Edge-TTS fallback + metallic GAGAFLIX outro)
 #
-# Publishes only when INSTAGRAM_ACCESS_TOKEN + INSTAGRAM_USER_ID exist
-# (plus SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY, for the data, the memory
-# and the image hosting). Otherwise it is a TEST RUN: it renders the post and
-# attaches it to the run — open the run → "Artifacts" to download it.
+# APPROVAL-GATED: Nothing auto-publishes directly to Instagram!
+# Every generated Reel/card is staged to gagaflix.com/admin/automation for
+# explicit owner approval ("Autorizar e Postar").
 on:
   schedule:
-    - cron: "37 11 * * *" # news
-    - cron: "7 17 * * *"  # extra
-    - cron: "37 20 * * *" # news
+    - cron: "30 10 * * *" # morning news
+    - cron: "30 17 * * *" # main live performance reel
+    - cron: "0 21 * * *"  # evening news reel
   workflow_dispatch:
     inputs:
       slot:
-        description: "What to post"
+        description: "What to generate into the /admin/automation approval queue"
         type: choice
-        options: [news, extra, today, new, vault, era, reel]
-        default: extra
+        options: [live-reel, news-reel, news, extra, today, new, vault, era, reel]
+        default: live-reel
       dry_run:
-        description: "Test run: render only, don't publish"
+        description: "Test run: render only (do not stage to /admin queue)"
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: instagram-autopilot # never two posts at once
+  group: instagram-autopilot
   cancel-in-progress: false
 
 jobs:
-  post:
+  stage:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -47,25 +46,30 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - name: Make sure ffmpeg is there (for reels)
-        run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - name: Install media tools (ffmpeg, yt-dlp, edge-tts)
+        run: |
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          python3 -m pip install --quiet --break-system-packages yt-dlp edge-tts
       - name: Pick slot
         id: slot
         run: |
           case "${{ github.event.schedule }}" in
-            "7 17 * * *") echo "slot=extra" >> "$GITHUB_OUTPUT" ;;
-            "") echo "slot=${{ inputs.slot }}" >> "$GITHUB_OUTPUT" ;;
-            *) echo "slot=news" >> "$GITHUB_OUTPUT" ;;
+            "30 10 * * *") echo "slot=news" >> "$GITHUB_OUTPUT" ;;
+            "30 17 * * *") echo "slot=live-reel" >> "$GITHUB_OUTPUT" ;;
+            "0 21 * * *")  echo "slot=news-reel" >> "$GITHUB_OUTPUT" ;;
+            "")            echo "slot=${{ inputs.slot }}" >> "$GITHUB_OUTPUT" ;;
+            *)             echo "slot=news" >> "$GITHUB_OUTPUT" ;;
           esac
-      - name: Post
+      - name: Generate and stage to /admin/automation
         run: node --no-warnings automation/social/run.mjs --slot "${{ steps.slot.outputs.slot }}" ${{ inputs.dry_run && '--dry-run' || '' }}
         env:
           SITE_URL: ${{ vars.SITE_URL || 'https://gagaflix.com' }}
           NEWS_ARTICLE_IMAGES: ${{ vars.NEWS_ARTICLE_IMAGES }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
-          INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
+          ELEVENLABS_MODEL_ID: ${{ vars.ELEVENLABS_MODEL_ID || 'eleven_turbo_v2_5' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
