@@ -69,13 +69,40 @@ export default async function RootLayout({
         <KeyboardShortcuts />
         <Header hidden={hidden} />
         <main className="flex-1">{children}</main>
-        <footer className="border-t border-line px-6 py-8 text-center text-sm text-muted">
-          <span className="font-display text-lg chrome-text align-middle mr-2">GAGAFLIX</span>
-          by Little Monsters, to Little Monsters. Every video plays from its
-          original platform.{" "}
-          <a href="/submit" className="underline decoration-line underline-offset-4 hover:text-text">
-            Suggest a video
-          </a>
+        <footer className="border-t border-line px-6 pt-8 pb-24 text-center text-sm text-muted md:pb-12">
+          <div className="mx-auto flex max-w-5xl flex-col items-center gap-3">
+            <p>
+              <span className="font-display text-lg chrome-text align-middle mr-2">GAGAFLIX</span>
+              by Little Monsters, to Little Monsters. Every video plays from its original platform.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-4 text-xs uppercase tracking-[0.16em]">
+              <a
+                href="https://www.instagram.com/gagaflixofficial/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="transition-colors hover:text-accent"
+              >
+                Instagram
+              </a>
+              <span className="text-line">·</span>
+              <a
+                href="https://x.com/gagaflix"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="transition-colors hover:text-accent"
+              >
+                X / Twitter
+              </a>
+              <span className="text-line">·</span>
+              <a href="/eras" className="transition-colors hover:text-text">
+                Eras
+              </a>
+              <span className="text-line">·</span>
+              <a href="/submit" className="underline decoration-line underline-offset-4 hover:text-text">
+                Suggest a video
+              </a>
+            </div>
+          </div>
         </footer>
         <BottomBar hidden={hidden} />
         <InstallDock />

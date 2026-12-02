@@ -75,6 +75,14 @@ export default function ChatBot() {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, open]);
 
+  useEffect(() => {
+    const onDrawer = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== "chat") setOpen(false);
+    };
+    window.addEventListener("gf:drawer", onDrawer);
+    return () => window.removeEventListener("gf:drawer", onDrawer);
+  }, []);
+
   if (pathname.startsWith("/admin")) return null;
 
   async function send(text: string) {
@@ -128,9 +136,15 @@ export default function ChatBot() {
     <>
       {/* Bola flutuante */}
       <button
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          setOpen((o) => {
+            const next = !o;
+            if (next) window.dispatchEvent(new CustomEvent("gf:drawer", { detail: "chat" }));
+            return next;
+          });
+        }}
         aria-label={open ? "Close chat" : "Open chat"}
-        className="fixed bottom-20 right-4 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-accent text-black shadow-[0_0_28px_-4px_var(--accent)] transition-transform hover:scale-105 md:bottom-6 md:right-6"
+        className="fixed bottom-20 right-4 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-accent text-black shadow-[0_0_24px_-4px_var(--accent)] transition-transform hover:scale-105 md:bottom-6 md:right-6 md:h-13 md:w-13"
       >
         {open ? (
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">

@@ -184,9 +184,10 @@ export default function Hero({ video, era }: { video: Video; era: Era | null }) 
         )}
       </div>
 
-      {/* Cinematic veils over the backdrop */}
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-bg via-bg/40 to-bg/30" />
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-bg/80 via-transparent to-transparent" />
+      {/* Cinematic veils over the backdrop (including top scrim for nav readability) */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-36 bg-gradient-to-b from-bg/90 via-bg/40 to-transparent" />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-bg via-bg/45 to-bg/25" />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-bg/85 via-bg/25 to-transparent" />
       <FilmGrain />
       <div ref={veilRef} className="pointer-events-none absolute inset-0 bg-bg opacity-0" />
 

@@ -55,6 +55,7 @@ export default async function TourPage({
           // eslint-disable-next-line @next/next/no-img-element
           <img src={backdrop} alt="" className="absolute inset-0 h-full w-full object-cover" />
         )}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-36 bg-gradient-to-b from-bg/95 via-bg/50 to-transparent" />
         <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/60 to-bg/30" />
         <div
           className="pointer-events-none absolute inset-0 opacity-40"
