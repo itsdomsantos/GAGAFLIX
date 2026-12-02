@@ -67,3 +67,23 @@ export function suggestEra(
 export function mentionsGaga(title: string): boolean {
   return /\bgaga\b/i.test(title);
 }
+
+/** Obvious non-catalog noise: reactions, covers, karaoke, edits, AI fakes, unboxing, tutorials. */
+const JUNK_VIDEO_RE =
+  /\b(reacts? to|reaction|first time hearing|vocal coach|cover by|piano cover|guitar cover|drum cover|violin cover|karaoke|instrumental version|slowed|reverb|sped up|nightcore|8d audio|ai cover|fan edit|tiktok edit|shorts compilation|makeup tutorial|get ready with me|unboxing|haul|ranking every|tier list|parody|spoof|mashup|remix by|type beat)\b/i;
+
+/** Returns a reason string when a video is clearly irrelevant for GAGAFLIX, else null. */
+export function junkVideoReason(title: string): string | null {
+  if (!mentionsGaga(title)) return "does not mention Gaga";
+  const m = title.match(JUNK_VIDEO_RE);
+  return m ? `filtered keyword: ${m[0].toLowerCase()}` : null;
+}
+
+/** Normalized key used to detect duplicate videos across videos & video_inbox. */
+export function normalizeTitleKey(title: string): string {
+  return norm(title)
+    .replace(/\b(official|video|hd|4k|uhd|hq|full|uncut|version|audio|remastered|live)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 64);
+}

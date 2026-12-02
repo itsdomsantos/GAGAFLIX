@@ -3,6 +3,19 @@
 import { useEffect, useState } from "react";
 import { btnCls, btnGhostCls } from "@/components/admin/AdminShell";
 import { automationApi, type AutomationAction, type Run } from "@/lib/automation-client";
+import { getBrowserClient } from "@/lib/supabase";
+
+interface QueueItem {
+  id: string;
+  kind: string;
+  title: string;
+  caption: string;
+  media_url: string;
+  media_type: string;
+  status: "pending" | "approved" | "published" | "rejected";
+  error?: string | null;
+  created_at: string;
+}
 
 const ACTIONS: { action: AutomationAction; label: string; hint: string; instagram: boolean }[] = [
   { action: "catalog", label: "🔎 Find new videos now", hint: "Reads the YouTube channels right now. New videos land in the Inbox for you to approve (~1 min).", instagram: false },
@@ -35,6 +48,56 @@ export default function AdminAutomation() {
   const [busy, setBusy] = useState<AutomationAction | null>(null);
   const [test, setTest] = useState(false);
   const [tick, setTick] = useState(0);
+  const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [captions, setCaptions] = useState<Record<string, string>>({});
+  const [queueBusy, setQueueBusy] = useState<string | null>(null);
+
+  async function loadQueue() {
+    const { data } = await getBrowserClient().auth.getSession();
+    const res = await fetch("/api/admin/social-queue", {
+      headers: { authorization: `Bearer ${data.session?.access_token ?? ""}` },
+      cache: "no-store",
+    });
+    const json = (await res.json().catch(() => ({}))) as { ok?: boolean; items?: QueueItem[] };
+    if (json.ok && json.items) {
+      setQueue(json.items);
+      setCaptions(Object.fromEntries(json.items.map((it) => [it.id, it.caption])));
+    }
+  }
+
+  useEffect(() => {
+    loadQueue();
+  }, [tick]);
+
+  async function handleQueue(id: string, action: "authorize" | "reject") {
+    if (action === "authorize" && !confirm("Autorizar e publicar este conteúdo no Instagram agora?")) return;
+    setQueueBusy(id);
+    setError(null);
+    setNotice(null);
+    const { data } = await getBrowserClient().auth.getSession();
+    const res = await fetch("/api/admin/social-queue", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${data.session?.access_token ?? ""}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ action, id, caption: captions[id] }),
+    });
+    const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; published?: boolean; note?: string };
+    setQueueBusy(null);
+    if (!json.ok) {
+      setError(json.error ?? "Falha ao atualizar fila.");
+      return;
+    }
+    setNotice(
+      action === "reject"
+        ? "Item rejeitado."
+        : json.published
+          ? "Publicado no Instagram com sucesso! ✓"
+          : (json.note ?? "Autorizado na fila!"),
+    );
+    loadQueue();
+  }
 
   useEffect(() => {
     let alive = true;
@@ -95,7 +158,78 @@ export default function AdminAutomation() {
       {error && <p className="mt-4 rounded-md border border-accent/40 bg-accent/10 p-3 text-sm">{error}</p>}
       {notice && <p className="mt-4 rounded-md border border-line bg-surface p-3 text-sm">{notice}</p>}
 
-      <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
+      {/* Fila de Aprovação Instagram */}
+      <section className="mt-8">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-lg font-semibold">📋 Fila de Aprovação Instagram</h2>
+            <p className="text-xs text-muted">
+              Os Reels e posts novos chegam aqui para reveres antes de irem para o @gagaflixofficial.
+            </p>
+          </div>
+          <button onClick={loadQueue} className={btnGhostCls}>
+            Refresh
+          </button>
+        </div>
+
+        {queue.filter((q) => q.status === "pending").length === 0 ? (
+          <p className="mt-3 rounded-lg border border-line bg-surface p-4 text-sm text-muted">
+            Sem posts pendentes de aprovação. (Se ainda não criaste a tabela, corre <code>supabase/social_queue.sql</code> no Supabase.)
+          </p>
+        ) : (
+          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+            {queue
+              .filter((q) => q.status === "pending")
+              .map((item) => (
+                <div key={item.id} className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="rounded-full border border-accent/50 px-2.5 py-0.5 text-[11px] uppercase tracking-wider text-accent">
+                      {item.kind}
+                    </span>
+                    <span className="text-xs text-muted">{ago(item.created_at)}</span>
+                  </div>
+                  <p className="font-semibold">{item.title}</p>
+                  {item.media_type === "video" ? (
+                    <video
+                      src={item.media_url}
+                      controls
+                      playsInline
+                      className="max-h-80 w-full rounded-md bg-black object-contain"
+                    />
+                  ) : (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={item.media_url} alt={item.title} className="max-h-80 w-full rounded-md bg-black object-contain" />
+                  )}
+                  <textarea
+                    rows={4}
+                    value={captions[item.id] ?? item.caption}
+                    onChange={(e) => setCaptions((c) => ({ ...c, [item.id]: e.target.value }))}
+                    className="w-full rounded-md border border-line bg-surface-2 p-2.5 text-xs leading-relaxed outline-none focus:border-accent"
+                  />
+                  {item.error && <p className="text-xs text-accent">{item.error}</p>}
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => handleQueue(item.id, "authorize")}
+                      disabled={queueBusy !== null}
+                      className={btnCls}
+                    >
+                      {queueBusy === item.id ? "A publicar…" : "✅ Autorizar e Postar"}
+                    </button>
+                    <button
+                      onClick={() => handleQueue(item.id, "reject")}
+                      disabled={queueBusy !== null}
+                      className={btnGhostCls}
+                    >
+                      Rejeitar
+                    </button>
+                  </div>
+                </div>
+              ))}
+          </div>
+        )}
+      </section>
+
+      <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
         {ACTIONS.map((a) => (
           <div key={a.action} className="rounded-lg border border-line bg-surface p-5">
             <button onClick={() => start(a.action, a.instagram)} disabled={busy !== null} className={btnCls}>
