@@ -30,7 +30,17 @@ const FONT_PATH = join(HERE, "assets", "Archivo.ttf");
 // Default ElevenLabs female editorial voice (Sarah - warm, clear English).
 // Override anytime via GitHub Secret ELEVENLABS_VOICE_ID.
 const DEFAULT_EL_VOICE = "EXAVITQu4vr4xnSDxMaL";
-const DEFAULT_EL_MODEL = "eleven_turbo_v2_5";
+const DEFAULT_EL_MODEL = "eleven_v3";
+
+/** Fix phonetic pronunciation for TTS only (on-screen text & captions stay "GAGAFLIX"). */
+function prepareTtsText(raw, { allowAudioTags }) {
+  let t = String(raw ?? "").replace(/\bgagaflix\b/gi, "Gah-gah-flix");
+  if (!allowAudioTags) {
+    // Strip ElevenLabs v3 [audio tags] so fallback voices never read them aloud
+    t = t.replace(/\[[^\]]+\]\s*/g, "");
+  }
+  return t.replace(/\s+/g, " ").trim();
+}
 
 function escDrawtext(str) {
   return String(str ?? "")
@@ -90,6 +100,8 @@ export async function synthesizeVoiceover(text, outAudioPath) {
 
   if (apiKey) {
     try {
+      const isV3 = modelId === "eleven_v3";
+      const elText = prepareTtsText(text, { allowAudioTags: isV3 });
       const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`, {
         method: "POST",
         headers: {
@@ -98,9 +110,11 @@ export async function synthesizeVoiceover(text, outAudioPath) {
           Accept: "audio/mpeg",
         },
         body: JSON.stringify({
-          text,
+          text: elText,
           model_id: modelId,
-          voice_settings: { stability: 0.45, similarity_boost: 0.78, style: 0.35, use_speaker_boost: true },
+          voice_settings: isV3
+            ? { stability: 0.5, similarity_boost: 0.78 }
+            : { stability: 0.45, similarity_boost: 0.78, style: 0.35, use_speaker_boost: true },
         }),
       });
       if (res.ok) {
@@ -112,7 +126,7 @@ export async function synthesizeVoiceover(text, outAudioPath) {
         }
       } else {
         const errTxt = await res.text().catch(() => "");
-        console.warn(`⚠ ElevenLabs returned ${res.status} (${errTxt.slice(0, 120)}) — falling back to Edge-TTS`);
+        console.warn(`⚠ ElevenLabs returned ${res.status} (${errTxt.slice(0, 160)}) — falling back to Edge-TTS`);
       }
     } catch (err) {
       console.warn(`⚠ ElevenLabs error (${err.message}) — falling back to Edge-TTS`);
@@ -123,7 +137,8 @@ export async function synthesizeVoiceover(text, outAudioPath) {
 
   // Fallback: edge-tts (installed in GitHub Actions via pip install edge-tts)
   const fallbackVoice = process.env.FALLBACK_TTS_VOICE?.trim() || "en-GB-SoniaNeural";
-  await exec("edge-tts", ["--voice", fallbackVoice, "--rate=+4%", "--text", text, "--write-media", outAudioPath], {
+  const fallbackText = prepareTtsText(text, { allowAudioTags: false });
+  await exec("edge-tts", ["--voice", fallbackVoice, "--rate=+4%", "--text", fallbackText, "--write-media", outAudioPath], {
     maxBuffer: 10 * 1024 * 1024,
   });
   console.log(`✓ TTS generated via Edge-TTS fallback (${fallbackVoice})`);
@@ -322,9 +337,9 @@ export async function renderPerformanceReel({ video, era, outDir }) {
 export async function renderNewsReel({ story, era, video, imageUrl, outDir }) {
   mkdirSync(outDir, { recursive: true });
   const script = [
-    story.title.replace(/\s+/g, " ").trim() + ".",
-    story.summary ? story.summary.replace(/\s+/g, " ").trim() : "",
-    "Watch more Lady Gaga eras and performances on Gagaflix. Link in bio.",
+    `[excited] ${story.title.replace(/\s+/g, " ").trim()}.`,
+    story.summary ? `[curious] ${story.summary.replace(/\s+/g, " ").trim()}` : "",
+    "[warmly] Watch every Lady Gaga era and performance free on Gagaflix... link in bio.",
   ]
     .filter(Boolean)
     .join(" ");
