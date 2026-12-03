@@ -18,8 +18,8 @@ interface QueueItem {
 }
 
 const ACTIONS: { action: AutomationAction; label: string; hint: string; instagram: boolean }[] = [
-  { action: "live-reel", label: "🎬 Gerar Performance Reel (Fila)", hint: "Cria um Reel 9:16 com atuação real da Lady Gaga (áudio original + outro GAGAFLIX) e mete-o na Fila de Aprovação (~3 min).", instagram: false },
-  { action: "news-reel", label: "🎙️ Gerar News Reel (Fila)", hint: "Cria um Reel 9:16 de notícia com voz ElevenLabs/fallback + outro GAGAFLIX e mete-o na Fila de Aprovação (~3 min).", instagram: false },
+  { action: "news-reel", label: "🎙️ Gerar News Reel (Fila)", hint: "Cria um Reel 9:16 com voz ElevenLabs v3 + outro metálico GAGAFLIX e mete-o na Fila de Aprovação (~2 min).", instagram: false },
+  { action: "live-reel", label: "🎬 Gerar Performance Reel (Fila)", hint: "Cria um Reel 9:16 com atuação real da Lady Gaga (áudio original + outro GAGAFLIX; requer YT_COOKIES na cloud).", instagram: false },
   { action: "news", label: "📰 Gerar News Card (Fila)", hint: "Cria um card full-bleed com a notícia mais recente da Lady Gaga e mete-o na Fila de Aprovação (~2 min).", instagram: false },
   { action: "extra", label: "✨ Gerar Extra / Aniversário (Fila)", hint: "Aniversário do dia, novos vídeos no catálogo ou destaque de Era — tudo vai para a Fila de Aprovação (~2 min).", instagram: false },
   { action: "catalog", label: "🔎 Find new videos now", hint: "Reads the YouTube channels right now. New videos land in the Inbox for you to approve (~1 min).", instagram: false },

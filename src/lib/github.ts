@@ -32,7 +32,7 @@ function headers() {
 
 export async function dispatch(key: AutomationKey, test: boolean): Promise<void> {
   const a = AUTOMATIONS[key];
-  const inputs = "slot" in a ? { slot: a.slot, dry_run: test } : key === "trailer" ? { resolution: "4k" } : undefined;
+  const inputs = "slot" in a ? { slot: a.slot, dry_run: String(test) } : key === "trailer" ? { resolution: "4k" } : undefined;
   const res = await fetch(`${API}/workflows/${a.workflow}/dispatches`, {
     method: "POST",
     headers: headers(),

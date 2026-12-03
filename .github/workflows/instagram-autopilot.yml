@@ -20,8 +20,8 @@ on:
       slot:
         description: "What to generate into the /admin/automation approval queue"
         type: choice
-        options: [live-reel, news-reel, news, extra, today, new, vault, era, reel]
-        default: live-reel
+        options: [news-reel, live-reel, news, extra, today, new, vault, era, reel]
+        default: news-reel
       dry_run:
         description: "Test run: render only (do not stage to /admin queue)"
         type: boolean

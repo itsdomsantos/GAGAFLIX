@@ -355,7 +355,9 @@ export async function renderNewsReel({ story, era, video, imageUrl, outDir }) {
 
   const mainClip = join(outDir, "main.mp4");
   const rawPath = join(outDir, "bg-source.mp4");
-  const downloaded = video?.url ? await downloadYoutubeClip(video.url, rawPath) : null;
+  // On GitHub Actions without YT_COOKIES, skip slow blocked YouTube attempts and use HD photo motion directly
+  const canTryYt = Boolean(video?.url) && (process.env.GITHUB_ACTIONS !== "true" || Boolean(process.env.YT_COOKIES?.trim()));
+  const downloaded = canTryYt ? await downloadYoutubeClip(video.url, rawPath) : null;
 
   if (downloaded) {
     const totalDur = await probeDuration(rawPath);
