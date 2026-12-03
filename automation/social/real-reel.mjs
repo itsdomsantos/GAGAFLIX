@@ -170,8 +170,9 @@ export async function synthesizeVoiceover(text, outAudioPath) {
  */
 async function downloadYoutubeClip(url, outFile) {
   if (!url) return null;
-  const fmt =
-    "bv*[height>=1080][height<=2160][ext=mp4]+ba[ext=m4a]/bv*[height>=720][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b";
+  // Accept any video/audio codec (H.264, VP9, AV1, Opus, M4A) up to 4K and merge to MKV (ffmpeg reads MKV natively)
+  const fmt = "bv*[height<=2160]+ba/bv*+ba/b";
+  const targetFile = outFile.replace(/\.mp4$/i, ".mkv");
 
   let cookiesFile = process.env.YT_COOKIES_PATH || "";
   if (!cookiesFile && process.env.YT_COOKIES?.trim()) {
@@ -180,7 +181,7 @@ async function downloadYoutubeClip(url, outFile) {
   }
 
   const clientAttempts = cookiesFile
-    ? ["default", "web", "tv_embedded"]
+    ? ["default", "web", "mweb", "tv_embedded"]
     : ["android_vr", "tv_embedded", "ios", "mweb", "web"];
 
   for (const client of clientAttempts) {
@@ -188,9 +189,10 @@ async function downloadYoutubeClip(url, outFile) {
       "--no-playlist",
       "--no-warnings",
       "--js-runtimes", "node",
+      "--remote-components", "ejs:github",
       "-f", fmt,
-      "--merge-output-format", "mp4",
-      "-o", outFile,
+      "--merge-output-format", "mkv",
+      "-o", targetFile,
     ];
     if (client !== "default") {
       args.push("--extractor-args", `youtube:player_client=${client}`);
@@ -202,6 +204,10 @@ async function downloadYoutubeClip(url, outFile) {
 
     try {
       await exec("yt-dlp", args, { maxBuffer: 20 * 1024 * 1024, timeout: 180_000 });
+      if (existsSync(targetFile)) {
+        console.log(`✓ yt-dlp downloaded via client=${client}`);
+        return targetFile;
+      }
       if (existsSync(outFile)) {
         console.log(`✓ yt-dlp downloaded via client=${client}`);
         return outFile;
@@ -400,12 +406,12 @@ export async function renderPerformanceReel({ video, era, outDir }) {
   const downloaded = await downloadYoutubeClip(video.url, rawPath);
   if (!downloaded) return null;
 
-  const totalDur = await probeDuration(rawPath);
+  const totalDur = await probeDuration(downloaded);
   // Start ~35% into the performance to hit the chorus/peak moment
   const clipDur = Math.min(22, Math.max(12, totalDur - 10));
   const startSec = totalDur > 60 ? Math.min(Math.round(totalDur * 0.35), totalDur - clipDur - 5) : Math.min(10, Math.max(0, totalDur - clipDur));
 
-  const crop = await detectCropFilter(rawPath, startSec);
+  const crop = await detectCropFilter(downloaded, startSec);
   const cleanTitle = video.title.replace(/^Lady Gaga\s*[-—–:]\s*/i, "").replace(/\s*\(Official.*?\)/i, "").trim();
   const lines = wrapLines(cleanTitle, 22, 2);
   const subtitle = [era?.name ? `${era.name} Era` : null, video.date?.slice(0, 4)].filter(Boolean).join(" · ");
@@ -423,7 +429,7 @@ export async function renderPerformanceReel({ video, era, outDir }) {
   await runFfmpeg([
     "-ss", String(startSec),
     "-t", String(clipDur),
-    "-i", rawPath,
+    "-i", downloaded,
     "-vf", vfChain,
     "-af", `loudnorm=I=-14:TP=-1.5:LRA=11,afade=t=in:st=0:d=0.3,afade=t=out:st=${Math.max(1, clipDur - 0.5).toFixed(2)}:d=0.5`,
     "-c:v", "libx264",
