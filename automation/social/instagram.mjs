@@ -23,10 +23,16 @@ async function call(method, path, params = {}) {
   const { token } = creds();
   const body = new URLSearchParams({ ...params, access_token: token });
   const url = method === "GET" ? `${base()}${path}?${body}` : `${base()}${path}`;
-  const res = await fetch(url, method === "GET" ? {} : { method, body });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok || json.error) throw new Error(`Instagram ${path}: ${json.error?.message || res.status}`);
-  return json;
+  for (let attempt = 1; ; attempt++) {
+    const res = await fetch(url, method === "GET" ? {} : { method, body });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok && !json.error) return json;
+    const msg = json.error?.message || String(res.status);
+    const transient = /timeout|temporarily|please try again|rate limit|^5\d\d$/i.test(msg) || res.status >= 500;
+    if (attempt >= 3 || !transient) throw new Error(`Instagram ${path}: ${msg}`);
+    console.warn(`  Instagram transient error on ${path} (${msg}) — retry ${attempt}/2`);
+    await new Promise((r) => setTimeout(r, attempt * 5000));
+  }
 }
 
 async function waitReady(id, { tries = 40, every = 6000 } = {}) {

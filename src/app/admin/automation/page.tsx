@@ -172,14 +172,14 @@ export default function AdminAutomation() {
           </button>
         </div>
 
-        {queue.filter((q) => q.status === "pending").length === 0 ? (
+        {queue.filter((q) => q.status === "pending" || (q.status === "approved" && q.error)).length === 0 ? (
           <p className="mt-3 rounded-lg border border-line bg-surface p-4 text-sm text-muted">
             Sem posts pendentes de aprovação. (Se ainda não criaste a tabela, corre <code>supabase/social_queue.sql</code> no Supabase.)
           </p>
         ) : (
           <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
             {queue
-              .filter((q) => q.status === "pending")
+              .filter((q) => q.status === "pending" || (q.status === "approved" && q.error))
               .map((item) => (
                 <div key={item.id} className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4">
                   <div className="flex items-center justify-between gap-2">
@@ -226,7 +226,11 @@ export default function AdminAutomation() {
                       disabled={queueBusy !== null}
                       className={btnCls}
                     >
-                      {queueBusy === item.id ? "A publicar…" : "✅ Autorizar e Postar"}
+                      {queueBusy === item.id
+                        ? "A publicar…"
+                        : item.status === "approved"
+                          ? "🔁 Tentar Publicar Novamente"
+                          : "✅ Autorizar e Postar"}
                     </button>
                     <button
                       onClick={() => handleQueue(item.id, "reject")}
