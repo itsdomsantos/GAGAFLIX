@@ -322,41 +322,75 @@ function ffEscapePath(p) {
   return p.replace(/\\/g, "/").replace(/^([A-Za-z]):/, "$1\\:").replace(/'/g, "\\'");
 }
 
-/** Build clean top headline + bottom CTA drawtext overlays (Archivo font, drop shadow, NO black bars). */
-function buildTextOverlays({ pill, headlineLines, subtitle, topHeadline = false }) {
+function hexToFfmpeg(hex, fallback = "0xE04E20") {
+  const m = String(hex ?? "").trim().match(/^#?([0-9a-f]{6})$/i);
+  return m ? `0x${m[1].toUpperCase()}` : fallback;
+}
+
+/**
+ * Build editorial GAGAFLIX overlay matching the approved high-contrast layout
+ * (clean Archivo font — NEVER Metal Mania):
+ *  - Top solid accent bar (era color / #E04E20) with crisp black uppercase label
+ *  - Bold 2-tone Archivo headline (Line 1 white, Line 2 accent color, dark outline)
+ *  - Bottom framed dark CTA pill with thin accent border (FULL ARCHIVE · GAGAFLIX.COM)
+ */
+function buildTextOverlays({ pill, headlineLines, subtitle, accent = "#E04E20", topHeadline = false }) {
   const font = ffFontPath();
+  const acc = hexToFfmpeg(accent);
   const filters = [];
 
-  if (pill) {
-    filters.push(
-      `drawtext=fontfile='${font}':text='${escDrawtext(pill.toUpperCase())}':fontcolor=white@0.95:fontsize=34:x=(w-text_w)/2:y=140:shadowcolor=black@0.85:shadowx=0:shadowy=3:box=1:boxcolor=black@0.48:boxborderw=18`,
-    );
-  }
-
   if (topHeadline) {
-    // News / Spotlight Reel structure: Headline at top, voiceover subtitles in lower-middle, CTA at bottom
-    const startY = 225;
-    headlineLines.forEach((line, idx) => {
+    // 1. Solid accent top pill bar with crisp black uppercase text
+    if (pill) {
       filters.push(
-        `drawtext=fontfile='${font}':text='${escDrawtext(line.toUpperCase())}':fontcolor=white:fontsize=66:x=(w-text_w)/2:y=${startY + idx * 74}:shadowcolor=black@0.95:shadowx=0:shadowy=5`,
+        `drawtext=fontfile='${font}':text='${escDrawtext(pill.toUpperCase())}':fontcolor=0x0A0A0D:fontsize=30:x=(w-text_w)/2:y=146:box=1:boxcolor=${acc}@0.96:boxborderw=18`,
+      );
+    }
+
+    // 2. High-contrast 2-tone Archivo headline (Line 1 white, Line 2+ accent orange/era color)
+    const startY = 232;
+    headlineLines.forEach((line, idx) => {
+      const color = idx === 0 ? "white" : acc;
+      filters.push(
+        `drawtext=fontfile='${font}':text='${escDrawtext(line.toUpperCase())}':fontcolor=${color}:fontsize=72:x=(w-text_w)/2:y=${startY + idx * 80}:borderw=4:bordercolor=black@0.88:shadowcolor=black@0.85:shadowx=0:shadowy=5`,
       );
     });
+
+    // 3. Bottom framed CTA bar (dark interior + thin accent border)
     if (subtitle) {
+      const boxW = 720;
+      const boxH = 66;
+      const boxX = Math.round((1080 - boxW) / 2);
+      const boxY = 1650;
+      filters.push(`drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=${boxH}:color=black@0.68:t=fill`);
+      filters.push(`drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=${boxH}:color=${acc}@0.95:t=3`);
       filters.push(
-        `drawtext=fontfile='${font}':text='${escDrawtext(subtitle.toUpperCase())}':fontcolor=0xE4E4EC:fontsize=30:x=(w-text_w)/2:y=1675:shadowcolor=black@0.95:shadowx=0:shadowy=3:box=1:boxcolor=black@0.42:boxborderw=14`,
+        `drawtext=fontfile='${font}':text='${escDrawtext(subtitle.toUpperCase())}':fontcolor=white:fontsize=30:x=(w-text_w)/2:y=${boxY + 19}:shadowcolor=black@0.8:shadowx=0:shadowy=2`,
       );
     }
   } else {
-    // Live Performance Reel structure (no voiceover): title cleanly at bottom
-    const baseY = 1440 - (headlineLines.length - 1) * 84;
-    headlineLines.forEach((line, idx) => {
+    // Live Performance Reel (no voiceover): solid accent top badge + 2-tone title at bottom
+    if (pill) {
       filters.push(
-        `drawtext=fontfile='${font}':text='${escDrawtext(line.toUpperCase())}':fontcolor=white:fontsize=76:x=(w-text_w)/2:y=${baseY + idx * 86}:shadowcolor=black@0.95:shadowx=0:shadowy=5`,
+        `drawtext=fontfile='${font}':text='${escDrawtext(pill.toUpperCase())}':fontcolor=0x0A0A0D:fontsize=30:x=(w-text_w)/2:y=146:box=1:boxcolor=${acc}@0.96:boxborderw=18`,
+      );
+    }
+    const baseY = 1430 - (headlineLines.length - 1) * 84;
+    headlineLines.forEach((line, idx) => {
+      const color = idx === 0 ? "white" : acc;
+      filters.push(
+        `drawtext=fontfile='${font}':text='${escDrawtext(line.toUpperCase())}':fontcolor=${color}:fontsize=76:x=(w-text_w)/2:y=${baseY + idx * 84}:borderw=4:bordercolor=black@0.88:shadowcolor=black@0.85:shadowx=0:shadowy=5`,
       );
     });
     if (subtitle) {
+      const boxW = 720;
+      const boxH = 64;
+      const boxX = Math.round((1080 - boxW) / 2);
+      const boxY = 1650;
+      filters.push(`drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=${boxH}:color=black@0.68:t=fill`);
+      filters.push(`drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=${boxH}:color=${acc}@0.95:t=3`);
       filters.push(
-        `drawtext=fontfile='${font}':text='${escDrawtext(subtitle)}':fontcolor=0xE4E4EC:fontsize=34:x=(w-text_w)/2:y=${baseY + headlineLines.length * 86 + 24}:shadowcolor=black@0.92:shadowx=0:shadowy=3`,
+        `drawtext=fontfile='${font}':text='${escDrawtext(subtitle.toUpperCase())}':fontcolor=white:fontsize=29:x=(w-text_w)/2:y=${boxY + 18}:shadowcolor=black@0.8:shadowx=0:shadowy=2`,
       );
     }
   }
@@ -421,7 +455,12 @@ export async function renderPerformanceReel({ video, era, outDir }) {
     "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos",
     "crop=1080:1920",
     "fps=30",
-    ...buildTextOverlays({ pill: "GAGAFLIX · LIVE ARCHIVE", headlineLines: lines, subtitle }),
+    ...buildTextOverlays({
+      pill: era ? `GAGAFLIX  |  ${era.name} ERA` : "GAGAFLIX  |  LIVE ARCHIVE",
+      headlineLines: lines,
+      subtitle: "FULL ARCHIVE · GAGAFLIX.COM",
+      accent: era?.accent || "#E04E20",
+    }),
     "fade=t=out:st=" + Math.max(1, clipDur - 0.5).toFixed(2) + ":d=0.5",
   ].join(",");
 
@@ -560,11 +599,24 @@ export async function renderNewsReel({ story, era, videos = [], video, outDir })
     ]);
   }
 
-  // Overlay top pill + top headline + synced voiceover subtitles + bottom CTA
-  const lines = wrapLines(story.title, 22, 3);
-  const pill = story.outlet === "GAGAFLIX ARCHIVE" ? (era ? `GAGAFLIX · ${era.name} ERA` : "GAGAFLIX ARCHIVE") : "GAGA NEWS";
-  const subtitle = story.outlet === "GAGAFLIX ARCHIVE" ? "WATCH FREE ON GAGAFLIX.COM · LINK IN BIO" : `SOURCE: ${story.outlet} · GAGAFLIX.COM`;
-  const textFilters = buildTextOverlays({ pill, headlineLines: lines, subtitle, topHeadline: true });
+  // Overlay top accent pill + 2-tone Archivo headline + clean white synced subtitles + framed CTA
+  const lines = wrapLines(story.title, 20, 2);
+  const pill =
+    story.outlet === "GAGAFLIX ARCHIVE"
+      ? era
+        ? `GAGA ARCHIVE  |  ${era.name} ERA`
+        : "GAGAFLIX  |  ARCHIVE"
+      : era
+        ? `GAGA NEWS  |  ${era.name} ERA`
+        : "GAGA NEWS";
+  const subtitle = "FULL ARCHIVE · GAGAFLIX.COM";
+  const textFilters = buildTextOverlays({
+    pill,
+    headlineLines: lines,
+    subtitle,
+    accent: era?.accent || "#E04E20",
+    topHeadline: true,
+  });
 
   const assPath = writeVoiceoverAss(script, totalClipDur, join(outDir, "captions.ass"));
   const fontsDir = ffEscapePath(join(HERE, "assets"));
