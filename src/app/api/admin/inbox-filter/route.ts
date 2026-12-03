@@ -1,7 +1,8 @@
+import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { junkVideoReason, normalizeTitleKey } from "@/lib/classify";
+import { buildVideoFingerprint, findLikelyDuplicate, junkVideoReason } from "@/lib/classify";
 import { resolveModel } from "@/lib/gemini";
-import { getServerClient, hasSupabase } from "@/lib/supabase";
+import { hasSupabase, supabaseAnonKey, supabaseUrl } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +10,10 @@ async function requireAdmin(request: Request) {
   if (!hasSupabase) return null;
   const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   if (!token) return null;
-  const supabase = getServerClient();
+  const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
   const { data, error } = await supabase.auth.getUser(token);
   return !error && data.user ? supabase : null;
 }
@@ -26,13 +30,13 @@ export async function POST(request: Request) {
   if (!supabase) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
 
   const [{ data: pending, error: pErr }, { data: existing }] = await Promise.all([
-    supabase.from("video_inbox").select("id,title,url,channel_name").eq("status", "pending").limit(200),
-    supabase.from("videos").select("title,url"),
+    supabase.from("video_inbox").select("id,title,url,channel_name,published_at").eq("status", "pending").limit(200),
+    supabase.from("videos").select("title,url,date"),
   ]);
   if (pErr) return NextResponse.json({ ok: false, error: pErr.message }, { status: 500 });
 
   const seenUrls = new Set((existing ?? []).map((v) => v.url.trim().toLowerCase()));
-  const seenKeys = new Set((existing ?? []).map((v) => normalizeTitleKey(v.title)).filter((k) => k.length > 8));
+  const knownFingerprints = (existing ?? []).map((v) => buildVideoFingerprint(v.title, v.date));
 
   const dupIds: string[] = [];
   const junkIds: string[] = [];
@@ -40,8 +44,8 @@ export async function POST(request: Request) {
 
   for (const item of pending ?? []) {
     const u = item.url.trim().toLowerCase();
-    const k = normalizeTitleKey(item.title);
-    if (seenUrls.has(u) || (k.length > 8 && seenKeys.has(k))) {
+    const fp = buildVideoFingerprint(item.title, item.published_at);
+    if (seenUrls.has(u) || findLikelyDuplicate(fp, knownFingerprints)) {
       dupIds.push(item.id);
       continue;
     }
@@ -50,7 +54,7 @@ export async function POST(request: Request) {
       continue;
     }
     seenUrls.add(u);
-    if (k.length > 8) seenKeys.add(k);
+    knownFingerprints.push(fp);
     candidates.push({ id: item.id, title: item.title, channel_name: item.channel_name });
   }
 

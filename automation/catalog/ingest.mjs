@@ -19,7 +19,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { mentionsGaga, suggestEra, suggestType } from "../../src/lib/classify.ts";
+import { buildVideoFingerprint, findLikelyDuplicate, junkVideoReason, mentionsGaga, suggestEra, suggestType } from "../../src/lib/classify.ts";
 import { ROOT, adminClient, flag, loadSiteData, opt, summary, youtubeId } from "../lib.mjs";
 import { detailNote, detailProblem, searchCandidates, searchConfig, titleProblem, videoDetails, youtubeKey } from "./youtube-search.mjs";
 
@@ -89,15 +89,17 @@ async function main() {
   const { channels } = JSON.parse(readFileSync(join(ROOT, "automation/channels.json"), "utf8"));
   const { eras, videos, moments, source } = await loadSiteData(adminClient());
 
-  // Everything we already know about: catalogue + the whole inbox history.
+  // Everything we already know about: catalogue + the whole inbox history (IDs, URLs & semantic fingerprints).
   const known = new Set(videos.map((v) => youtubeId(v.url)).filter(Boolean));
   const knownUrls = new Set(videos.map((v) => v.url.trim()));
+  const knownFingerprints = videos.map((v) => buildVideoFingerprint(v.title, v.date));
   if (db) {
-    const { data, error } = await db.from("video_inbox").select("source_id, url");
+    const { data, error } = await db.from("video_inbox").select("source_id, url, title, published_at");
     if (error) throw new Error(`video_inbox: ${error.message} — did you run supabase/automation.sql?`);
     for (const r of data) {
       if (r.source_id) known.add(r.source_id);
       knownUrls.add(r.url.trim());
+      if (r.title) knownFingerprints.push(buildVideoFingerprint(r.title, r.published_at));
     }
   }
 
@@ -126,7 +128,11 @@ async function main() {
       if (channel.requireGaga !== false && !mentionsGaga(e.title)) continue;
       if (e.published_at && new Date(e.published_at).getTime() < cutoff) continue;
       if (known.has(e.source_id) || knownUrls.has(e.url)) continue;
+      if (junkVideoReason(e.title)) continue;
+      const fp = buildVideoFingerprint(e.title, e.published_at);
+      if (findLikelyDuplicate(fp, knownFingerprints)) continue;
       known.add(e.source_id);
+      knownFingerprints.push(fp);
       fresh.push({
         ...e,
         channel_name: e.channel_name || channel.name,
@@ -166,9 +172,12 @@ async function main() {
     for (const id of ids) {
       const d = det.get(id);
       const kind = candidates.get(id);
-      const problem = !d ? "not found" : titleProblem(d.title, cfg) ?? detailProblem(d, cfg, kind) ?? (blocked.has(d.channel.toLowerCase()) || blocked.has(d.channelId?.toLowerCase()) ? "blocked channel" : null);
+      const problem = !d ? "not found" : junkVideoReason(d.title) ?? titleProblem(d.title, cfg) ?? detailProblem(d, cfg, kind) ?? (blocked.has(d.channel.toLowerCase()) || blocked.has(d.channelId?.toLowerCase()) ? "blocked channel" : null);
       if (problem) continue;
+      const fp = buildVideoFingerprint(d.title, d.published);
+      if (findLikelyDuplicate(fp, knownFingerprints)) continue;
       known.add(id);
+      knownFingerprints.push(fp);
       found.push({
         source_id: id,
         url: `https://www.youtube.com/watch?v=${id}`,
