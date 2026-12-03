@@ -239,28 +239,120 @@ async function detectCropFilter(videoPath, startSec) {
   return null;
 }
 
-/** Build clean drawtext overlay filters (Archivo font, subtle drop shadow, NO black boxes). */
-function buildTextOverlays({ pill, headlineLines, subtitle }) {
+/** Format seconds as ASS timestamp H:MM:SS.cc */
+function assTime(sec) {
+  const s = Math.max(0, sec);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  const whole = Math.floor(rem);
+  const cs = Math.min(99, Math.round((rem - whole) * 100));
+  return `${h}:${String(m).padStart(2, "0")}:${String(whole).padStart(2, "0")}.${String(cs).padStart(2, "0")}`;
+}
+
+/**
+ * Generate punchy 3-4 word synced voiceover captions (.ass) for 1080x1920 Reels.
+ * Strips [audio tags] and keeps "GAGAFLIX" spelled cleanly on screen.
+ */
+function writeVoiceoverAss(rawScript, durationSec, assPath) {
+  const display = String(rawScript ?? "")
+    .replace(/\[[^\]]+\]\s*/g, "")
+    .replace(/\bgah-?gah-?flix\b/gi, "GAGAFLIX")
+    .replace(/\bgagaflix\b/gi, "GAGAFLIX")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const words = display.split(" ").filter(Boolean);
+  const chunks = [];
+  let cur = [];
+  for (const w of words) {
+    cur.push(w);
+    const endsClause = /[.!?—]$/.test(w) || /\.\.\.$/.test(w);
+    const curLen = cur.join(" ").length;
+    if (cur.length >= 4 || (cur.length >= 2 && endsClause) || curLen >= 22) {
+      chunks.push(cur.join(" "));
+      cur = [];
+    }
+  }
+  if (cur.length) chunks.push(cur.join(" "));
+
+  const weights = chunks.map((c) => c.length + (/[.!?]$/.test(c) ? 8 : /[,—]$/.test(c) ? 4 : 0));
+  const totalW = weights.reduce((a, b) => a + b, 0) || 1;
+  const startOffset = 0.15;
+  const usableDur = Math.max(2, durationSec - 0.35);
+
+  let cursor = startOffset;
+  const events = chunks.map((chunk, i) => {
+    const seg = (weights[i] / totalW) * usableDur;
+    const t0 = cursor;
+    const t1 = i === chunks.length - 1 ? durationSec - 0.1 : cursor + seg;
+    cursor = t1;
+    const safe = chunk.replace(/\\/g, "").replace(/\{/g, "(").replace(/\}/g, ")");
+    return `Dialogue: 0,${assTime(t0)},${assTime(t1)},Caption,,0,0,0,,${safe}`;
+  });
+
+  const ass = [
+    "[Script Info]",
+    "ScriptType: v4.00+",
+    "PlayResX: 1080",
+    "PlayResY: 1920",
+    "WrapStyle: 2",
+    "",
+    "[V4+ Styles]",
+    "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+    "Style: Caption,Archivo,58,&H00FFFFFF,&H00FFFFFF,&H000A0A0D,&H80000000,-1,0,0,0,100,100,0.5,0,1,4.5,2,2,80,80,360,1",
+    "",
+    "[Events]",
+    "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ...events,
+    "",
+  ].join("\n");
+
+  writeFileSync(assPath, ass, "utf8");
+  return assPath;
+}
+
+function ffEscapePath(p) {
+  return p.replace(/\\/g, "/").replace(/^([A-Za-z]):/, "$1\\:").replace(/'/g, "\\'");
+}
+
+/** Build clean top headline + bottom CTA drawtext overlays (Archivo font, drop shadow, NO black bars). */
+function buildTextOverlays({ pill, headlineLines, subtitle, topHeadline = false }) {
   const font = ffFontPath();
   const filters = [];
 
   if (pill) {
     filters.push(
-      `drawtext=fontfile='${font}':text='${escDrawtext(pill.toUpperCase())}':fontcolor=white@0.95:fontsize=36:x=(w-text_w)/2:y=145:shadowcolor=black@0.85:shadowx=0:shadowy=3:box=1:boxcolor=black@0.48:boxborderw=20`,
+      `drawtext=fontfile='${font}':text='${escDrawtext(pill.toUpperCase())}':fontcolor=white@0.95:fontsize=34:x=(w-text_w)/2:y=140:shadowcolor=black@0.85:shadowx=0:shadowy=3:box=1:boxcolor=black@0.48:boxborderw=18`,
     );
   }
 
-  const baseY = 1440 - (headlineLines.length - 1) * 84;
-  headlineLines.forEach((line, idx) => {
-    filters.push(
-      `drawtext=fontfile='${font}':text='${escDrawtext(line.toUpperCase())}':fontcolor=white:fontsize=76:x=(w-text_w)/2:y=${baseY + idx * 86}:shadowcolor=black@0.95:shadowx=0:shadowy=5`,
-    );
-  });
-
-  if (subtitle) {
-    filters.push(
-      `drawtext=fontfile='${font}':text='${escDrawtext(subtitle)}':fontcolor=0xE4E4EC:fontsize=34:x=(w-text_w)/2:y=${baseY + headlineLines.length * 86 + 24}:shadowcolor=black@0.92:shadowx=0:shadowy=3`,
-    );
+  if (topHeadline) {
+    // News / Spotlight Reel structure: Headline at top, voiceover subtitles in lower-middle, CTA at bottom
+    const startY = 225;
+    headlineLines.forEach((line, idx) => {
+      filters.push(
+        `drawtext=fontfile='${font}':text='${escDrawtext(line.toUpperCase())}':fontcolor=white:fontsize=66:x=(w-text_w)/2:y=${startY + idx * 74}:shadowcolor=black@0.95:shadowx=0:shadowy=5`,
+      );
+    });
+    if (subtitle) {
+      filters.push(
+        `drawtext=fontfile='${font}':text='${escDrawtext(subtitle.toUpperCase())}':fontcolor=0xE4E4EC:fontsize=30:x=(w-text_w)/2:y=1675:shadowcolor=black@0.95:shadowx=0:shadowy=3:box=1:boxcolor=black@0.42:boxborderw=14`,
+      );
+    }
+  } else {
+    // Live Performance Reel structure (no voiceover): title cleanly at bottom
+    const baseY = 1440 - (headlineLines.length - 1) * 84;
+    headlineLines.forEach((line, idx) => {
+      filters.push(
+        `drawtext=fontfile='${font}':text='${escDrawtext(line.toUpperCase())}':fontcolor=white:fontsize=76:x=(w-text_w)/2:y=${baseY + idx * 86}:shadowcolor=black@0.95:shadowx=0:shadowy=5`,
+      );
+    });
+    if (subtitle) {
+      filters.push(
+        `drawtext=fontfile='${font}':text='${escDrawtext(subtitle)}':fontcolor=0xE4E4EC:fontsize=34:x=(w-text_w)/2:y=${baseY + headlineLines.length * 86 + 24}:shadowcolor=black@0.92:shadowx=0:shadowy=3`,
+      );
+    }
   }
 
   return filters;
@@ -462,17 +554,21 @@ export async function renderNewsReel({ story, era, videos = [], video, outDir })
     ]);
   }
 
-  // Overlay crisp Archivo headlines + mix loud -11 LUFS ElevenLabs voiceover over ducked Gaga audio
-  const lines = wrapLines(story.title, 20, 3);
+  // Overlay top pill + top headline + synced voiceover subtitles + bottom CTA
+  const lines = wrapLines(story.title, 22, 3);
   const pill = story.outlet === "GAGAFLIX ARCHIVE" ? (era ? `GAGAFLIX · ${era.name} ERA` : "GAGAFLIX ARCHIVE") : "GAGA NEWS";
-  const subtitle = story.outlet === "GAGAFLIX ARCHIVE" ? "Watch full era on gagaflix.com" : `Source: ${story.outlet}`;
-  const textFilters = buildTextOverlays({ pill, headlineLines: lines, subtitle });
+  const subtitle = story.outlet === "GAGAFLIX ARCHIVE" ? "WATCH FREE ON GAGAFLIX.COM · LINK IN BIO" : `SOURCE: ${story.outlet} · GAGAFLIX.COM`;
+  const textFilters = buildTextOverlays({ pill, headlineLines: lines, subtitle, topHeadline: true });
+
+  const assPath = writeVoiceoverAss(script, totalClipDur, join(outDir, "captions.ass"));
+  const fontsDir = ffEscapePath(join(HERE, "assets"));
+  const assFilter = `ass='${ffEscapePath(assPath)}':fontsdir='${fontsDir}'`;
 
   const mainClip = join(outDir, "main.mp4");
   await runFfmpeg([
     "-i", stitched,
     "-i", voPath,
-    "-vf", [...textFilters, `fade=t=out:st=${Math.max(1, totalClipDur - 0.4).toFixed(2)}:d=0.4`].join(","),
+    "-vf", [...textFilters, assFilter, `fade=t=out:st=${Math.max(1, totalClipDur - 0.4).toFixed(2)}:d=0.4`].join(","),
     "-filter_complex",
     "[0:a]volume=0.12,aresample=48000[bg];" +
       "[1:a]loudnorm=I=-11:TP=-1.0:LRA=7,aresample=48000[vo];" +
