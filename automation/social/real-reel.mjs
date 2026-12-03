@@ -21,6 +21,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { renderReelGraphic } from "./render.mjs";
 
 const exec = promisify(execFile);
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -170,8 +171,8 @@ export async function synthesizeVoiceover(text, outAudioPath) {
  */
 async function downloadYoutubeClip(url, outFile) {
   if (!url) return null;
-  // Accept any video/audio codec (H.264, VP9, AV1, Opus, M4A) up to 4K and merge to MKV (ffmpeg reads MKV natively)
-  const fmt = "bv*[height<=2160]+ba/bv*+ba/b";
+  // Prefer crisp 1080p-4K video streams so vertical 9:16 crops stay sharp
+  const fmt = "bv*[height>=1080][height<=2160]+ba/bv*[height>=720]+ba/bv*+ba/b";
   const targetFile = outFile.replace(/\.mp4$/i, ".mkv");
 
   let cookiesFile = process.env.YT_COOKIES_PATH || "";
@@ -432,70 +433,126 @@ async function extractCover(videoPath, coverPath, sec = 2.0) {
   await runFfmpeg(["-ss", String(sec), "-i", videoPath, "-vframes", "1", "-q:v", "2", coverPath]);
 }
 
+/** Clean noisy YouTube tags/dates from titles so Reel headlines read like magazine copy. */
+export function cleanEditorialTitle(raw) {
+  return String(raw ?? "")
+    .replace(/^Lady Gaga\s*[-—–:]\s*/i, "")
+    .replace(/\s*[\(\[]\s*(official\s*(music\s*)?video|full\s*hd|hd|4k|1080p|remastered|audio|lyric video|live\s*hd|january|february|march|april|may|june|july|august|september|october|november|december)[^\)\]]*[\)\]]/gi, "")
+    .replace(/\s+\|\s+.*$/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /**
  * 1. LIVE PERFORMANCE REEL (original live audio, NO voiceover).
+ * Uses the exact Chrome-Gothic template.html transparent PNG overlay + dedicated grid-safe cover.
  */
-export async function renderPerformanceReel({ video, era, outDir }) {
+export async function renderPerformanceReel({ video, era, outDir, browser }) {
   mkdirSync(outDir, { recursive: true });
   const rawPath = join(outDir, "source.mp4");
   const downloaded = await downloadYoutubeClip(video.url, rawPath);
   if (!downloaded) return null;
 
   const totalDur = await probeDuration(downloaded);
-  // Start ~35% into the performance to hit the chorus/peak moment
   const clipDur = Math.min(22, Math.max(12, totalDur - 10));
   const startSec = totalDur > 60 ? Math.min(Math.round(totalDur * 0.35), totalDur - clipDur - 5) : Math.min(10, Math.max(0, totalDur - clipDur));
 
   const crop = await detectCropFilter(downloaded, startSec);
-  const cleanTitle = video.title.replace(/^Lady Gaga\s*[-—–:]\s*/i, "").replace(/\s*\(Official.*?\)/i, "").trim();
-  const lines = wrapLines(cleanTitle, 22, 2);
-  const subtitle = [era?.name ? `${era.name} Era` : null, video.date?.slice(0, 4)].filter(Boolean).join(" · ");
+  const cleanTitle = cleanEditorialTitle(video.title);
+  const accent = era?.accent || "#E04E20";
+  const metaRight = [era?.name ? `${era.name} era` : null, video.date?.slice(0, 4)].filter(Boolean).join(" · ");
 
-  const vfChain = [
+  // Render transparent 1080x1920 Chrome-Gothic overlay matching @gagaflixofficial grid
+  const overlayPng = join(outDir, "overlay.png");
+  await renderReelGraphic(
+    "reel-overlay",
+    {
+      accent,
+      pill: "Live archive",
+      metaRight,
+      title: cleanTitle,
+      footRight: "Watch on gagaflix.com",
+    },
+    overlayPng,
+    browser,
+  );
+
+  // Prepare cropped full-bleed base video
+  const baseClip = join(outDir, "base.mp4");
+  const baseVf = [
     ...(crop ? [crop] : []),
     "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos",
     "crop=1080:1920",
     "fps=30",
-    ...buildTextOverlays({
-      pill: era ? `GAGAFLIX  |  ${era.name} ERA` : "GAGAFLIX  |  LIVE ARCHIVE",
-      headlineLines: lines,
-      subtitle: "FULL ARCHIVE · GAGAFLIX.COM",
-      accent: era?.accent || "#E04E20",
-    }),
-    "fade=t=out:st=" + Math.max(1, clipDur - 0.5).toFixed(2) + ":d=0.5",
+    "setsar=1",
+    "format=yuv420p",
   ].join(",");
 
-  const mainClip = join(outDir, "main.mp4");
   await runFfmpeg([
     "-ss", String(startSec),
     "-t", String(clipDur),
     "-i", downloaded,
-    "-vf", vfChain,
+    "-vf", baseVf,
     "-af", `loudnorm=I=-14:TP=-1.5:LRA=11,afade=t=in:st=0:d=0.3,afade=t=out:st=${Math.max(1, clipDur - 0.5).toFixed(2)}:d=0.5`,
+    "-c:v", "libx264",
+    "-preset", "fast",
+    "-crf", "17",
+    "-c:a", "aac",
+    "-b:a", "192k",
+    baseClip,
+  ]);
+
+  // Composite transparent Chrome-Gothic overlay on top of video
+  const mainClip = join(outDir, "main.mp4");
+  await runFfmpeg([
+    "-i", baseClip,
+    "-i", overlayPng,
+    "-filter_complex",
+    `[0:v][1:v]overlay=0:0:format=auto,fade=t=out:st=${Math.max(1, clipDur - 0.5).toFixed(2)}:d=0.5,format=yuv420p[v]`,
+    "-map", "[v]",
+    "-map", "0:a",
     "-c:v", "libx264",
     "-preset", "medium",
     "-crf", "17",
-    "-pix_fmt", "yuv420p",
-    "-c:a", "aac",
-    "-b:a", "192k",
+    "-c:a", "copy",
     mainClip,
   ]);
 
-  const finalVideo = join(outDir, "reel.mp4");
+  // Dedicated catchy grid-safe cover from clean video frame
+  const rawFrame = join(outDir, "cover-raw.jpg");
+  await extractCover(baseClip, rawFrame, 2.5);
   const cover = join(outDir, "cover.jpg");
+  await renderReelGraphic(
+    "reel-cover",
+    {
+      image: rawFrame,
+      accent,
+      pill: "From the vault",
+      metaRight,
+      kicker: "Live performance",
+      title: cleanTitle,
+      sub: [video.event, video.date?.slice(0, 4), era?.name && `${era.name} era`].filter(Boolean).join("  ·  "),
+      footRight: "Watch on gagaflix.com",
+    },
+    cover,
+    browser,
+  );
+
+  const finalVideo = join(outDir, "reel.mp4");
   await appendOutro(mainClip, finalVideo);
-  await extractCover(finalVideo, cover, 2.5);
   return { video: finalVideo, cover, mode: "performance" };
 }
 
 /**
- * 2. NEWS / SPOTLIGHT REEL (ElevenLabs v3 voiceover + 2-3 real matching video cuts with smooth xfade + metallic outro).
- * NEVER uses shaky static photos — strictly real video footage from the matching era/context!
+ * 2. NEWS / SPOTLIGHT REEL (ElevenLabs v3 voiceover + 3 real matching HD video cuts +
+ *    Chrome-Gothic template.html transparent overlay + clean white synced subtitles +
+ *    dedicated grid-safe cover + metallic GAGAFLIX outro).
  */
-export async function renderNewsReel({ story, era, videos = [], video, outDir }) {
+export async function renderNewsReel({ story, era, videos = [], video, outDir, browser }) {
   mkdirSync(outDir, { recursive: true });
+  const cleanTitle = cleanEditorialTitle(story.title);
   const script = [
-    `[excited] ${story.title.replace(/\s+/g, " ").trim()}.`,
+    `[excited] ${cleanTitle}.`,
     story.summary ? `[curious] ${story.summary.replace(/\s+/g, " ").trim()}` : "",
     "[warmly] Watch every Lady Gaga era and performance free on Gagaflix... link in bio.",
   ]
@@ -507,7 +564,6 @@ export async function renderNewsReel({ story, era, videos = [], video, outDir })
   const voDur = Math.max(9, (await probeDuration(voPath)) + 0.7);
   const totalClipDur = Math.min(32, voDur);
 
-  // Build candidate pool of real matching videos (prefer 3 distinct clips from the same era/context)
   const pool = [...videos, ...(video ? [video] : [])].filter((v, i, arr) => v?.url && arr.findIndex((x) => x.url === v.url) === i);
   const downloadedClips = [];
   for (const cand of pool) {
@@ -524,7 +580,6 @@ export async function renderNewsReel({ story, era, videos = [], video, outDir })
     );
   }
 
-  // Trim and normalize each B-roll clip to 1080x1920 30fps full-bleed (auto-cropped letterbox, lanczos)
   const fadeDur = 0.4;
   const n = downloadedClips.length;
   const segDur = (totalClipDur + fadeDur * (n - 1)) / n;
@@ -533,7 +588,6 @@ export async function renderNewsReel({ story, era, videos = [], video, outDir })
   for (let i = 0; i < n; i++) {
     const src = downloadedClips[i].file;
     const dur = await probeDuration(src);
-    // Pick a dynamic visual moment (25% / 45% / 60% into the video so cuts feel energetic)
     const ratio = [0.28, 0.48, 0.62][i % 3];
     const startSec = dur > segDur + 20 ? Math.min(Math.round(dur * ratio), dur - segDur - 5) : Math.max(0, Math.min(8, dur - segDur));
     const crop = await detectCropFilter(src, startSec);
@@ -543,7 +597,6 @@ export async function renderNewsReel({ story, era, videos = [], video, outDir })
       ...(crop ? [crop] : []),
       "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos",
       "crop=1080:1920",
-      "eq=brightness=-0.06:contrast=1.06",
       "fps=30",
       "setsar=1",
       "format=yuv420p",
@@ -565,7 +618,6 @@ export async function renderNewsReel({ story, era, videos = [], video, outDir })
     normClips.push(outSeg);
   }
 
-  // Stitch the 1-3 clips together with smooth news-outlet xfade transitions
   const stitched = join(outDir, "stitched.mp4");
   if (normClips.length === 1) {
     await runFfmpeg(["-i", normClips[0], "-c", "copy", stitched]);
@@ -600,25 +652,26 @@ export async function renderNewsReel({ story, era, videos = [], video, outDir })
     ]);
   }
 
-  // Overlay top accent pill + 2-tone Archivo headline + clean white synced subtitles + framed CTA
-  const lines = wrapLines(story.title, 20, 2);
-  const pill =
-    story.outlet === "GAGAFLIX ARCHIVE"
-      ? era
-        ? `GAGA ARCHIVE  |  ${era.name} ERA`
-        : "GAGAFLIX  |  ARCHIVE"
-      : era
-        ? `GAGA NEWS  |  ${era.name} ERA`
-        : "GAGA NEWS";
-  const subtitle = "FULL ARCHIVE · GAGAFLIX.COM";
-  const textFilters = buildTextOverlays({
-    pill,
-    headlineLines: lines,
-    subtitle,
-    accent: era?.accent || "#E04E20",
-    topHeadline: true,
-  });
+  // Render transparent 1080x1920 Chrome-Gothic overlay matching @gagaflixofficial grid
+  const accent = era?.accent || "#E04E20";
+  const isArchive = story.outlet === "GAGAFLIX ARCHIVE";
+  const pill = isArchive ? "From the archive" : "Gaga news";
+  const metaRight = era ? `${era.name} era` : story.outlet;
+  const overlayPng = join(outDir, "overlay.png");
+  await renderReelGraphic(
+    "reel-overlay",
+    {
+      accent,
+      pill,
+      metaRight,
+      title: cleanTitle,
+      footRight: "Watch on gagaflix.com",
+    },
+    overlayPng,
+    browser,
+  );
 
+  // Clean white synced voiceover subtitles (positioned cleanly above the GAGAFLIX footer)
   const assPath = writeVoiceoverAss(script, totalClipDur, join(outDir, "captions.ass"));
   const fontsDir = ffEscapePath(join(HERE, "assets"));
   const assFilter = `ass='${ffEscapePath(assPath)}':fontsdir='${fontsDir}'`;
@@ -626,37 +679,47 @@ export async function renderNewsReel({ story, era, videos = [], video, outDir })
   const mainClip = join(outDir, "main.mp4");
   await runFfmpeg([
     "-i", stitched,
+    "-i", overlayPng,
     "-i", voPath,
-    "-vf", [...textFilters, assFilter, `fade=t=out:st=${Math.max(1, totalClipDur - 0.4).toFixed(2)}:d=0.4`].join(","),
     "-filter_complex",
-    "[0:a]volume=0.12,aresample=48000[bg];" +
-      "[1:a]loudnorm=I=-11:TP=-1.0:LRA=7,aresample=48000[vo];" +
+    `[0:v][1:v]overlay=0:0:format=auto,${assFilter},fade=t=out:st=${Math.max(1, totalClipDur - 0.4).toFixed(2)}:d=0.4,format=yuv420p[v];` +
+      "[0:a]volume=0.12,aresample=48000[bg];" +
+      "[2:a]loudnorm=I=-11:TP=-1.0:LRA=7,aresample=48000[vo];" +
       "[bg][vo]amix=inputs=2:duration=longest:dropout_transition=2,afade=t=out:st=" +
       Math.max(1, totalClipDur - 0.4).toFixed(2) +
       ":d=0.4[a]",
-    "-map", "0:v",
+    "-map", "[v]",
     "-map", "[a]",
     "-t", totalClipDur.toFixed(2),
     "-c:v", "libx264",
     "-preset", "medium",
     "-crf", "17",
-    "-pix_fmt", "yuv420p",
     "-c:a", "aac",
     "-b:a", "192k",
     mainClip,
   ]);
 
-  const finalVideo = join(outDir, "reel.mp4");
+  // Dedicated catchy subtitle-free Reel cover matching @gagaflixofficial grid (3:4 safe!)
+  const rawFrame = join(outDir, "cover-raw.jpg");
+  await extractCover(stitched, rawFrame, 1.8);
   const cover = join(outDir, "cover.jpg");
-  await appendOutro(mainClip, finalVideo);
-  // Render a clean, subtitle-free catchy cover (100% inside IG 3:4 profile grid safe zone)
-  await runFfmpeg([
-    "-ss", "1.5",
-    "-i", stitched,
-    "-vframes", "1",
-    "-vf", ["vignette=PI/5", ...textFilters].join(","),
-    "-q:v", "2",
+  await renderReelGraphic(
+    "reel-cover",
+    {
+      image: rawFrame,
+      accent,
+      pill,
+      metaRight,
+      kicker: isArchive ? (era ? `${era.name} era` : "Gagaflix spotlight") : story.outlet,
+      title: cleanTitle,
+      sub: isArchive ? "Full archive · gagaflix.com" : `Source: ${story.outlet}`,
+      footRight: "Watch on gagaflix.com",
+    },
     cover,
-  ]);
+    browser,
+  );
+
+  const finalVideo = join(outDir, "reel.mp4");
+  await appendOutro(mainClip, finalVideo);
   return { video: finalVideo, cover, mode: "news-reel", ttsProvider: tts.provider, clipsUsed: normClips.length };
 }

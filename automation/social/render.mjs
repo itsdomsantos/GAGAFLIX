@@ -100,3 +100,29 @@ export async function renderCards(cards, outDir, browser) {
   if (own) await browser.close();
   return files;
 }
+
+/**
+ * Renders a 1080x1920 transparent PNG overlay or JPEG cover using the exact
+ * same Chrome-Gothic template.html as the @gagaflixofficial Instagram grid.
+ */
+export async function renderReelGraphic(kind, data, outFile, browser) {
+  mkdirSync(dirname(outFile), { recursive: true });
+  const own = !browser;
+  browser ??= await openBrowser();
+  const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
+  await page.goto(pathToFileURL(join(HERE, "template.html")).href);
+  await page.evaluate(() => document.fonts.ready);
+  const payload = { ...brandAssets(), ...data };
+  if (payload.image) payload.image = asSrc(payload.image);
+  await page.evaluate(([k, d]) => window.renderCard(k, d), [kind, payload]);
+  await page.evaluate(() => window.imagesReady());
+  await page.waitForTimeout(150);
+  const isPng = outFile.toLowerCase().endsWith(".png");
+  await page.screenshot({
+    path: outFile,
+    ...(isPng ? { type: "png", omitBackground: true } : { type: "jpeg", quality: 92 }),
+  });
+  await page.close();
+  if (own) await browser.close();
+  return outFile;
+}

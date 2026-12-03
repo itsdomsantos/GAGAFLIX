@@ -223,6 +223,48 @@ const CARDS = {
       <div class="grain"></div>`;
   },
 
+  /** Transparent 1080x1920 Reel overlay (composited over real video via ffmpeg).
+   *  All elements stay strictly inside Instagram's 3:4 profile grid safe zone (y=280..1620). */
+  "reel-overlay"(d) {
+    return `
+      <div class="fill" style="background: linear-gradient(180deg, rgba(10,10,13,.62) 0%, rgba(10,10,13,.22) 26%, rgba(10,10,13,0) 42%, rgba(10,10,13,0) 68%, rgba(10,10,13,.45) 82%, rgba(10,10,13,.82) 100%)"></div>
+      <div style="position:absolute; left:68px; right:68px; top:275px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:16px;">
+          <span class="pill"><span class="dot"></span>${esc(d.pill || "Gaga news")}</span>
+          ${d.metaRight ? `<span class="meta">${esc(d.metaRight)}</span>` : ""}
+        </div>
+        <h1 id="t" class="title" style="margin-top:26px; max-width:944px; text-shadow:0 6px 32px rgba(0,0,0,.85);">${esc(d.title)}</h1>
+        <div class="rule" style="margin-top:22px; width:300px;"></div>
+      </div>
+      <div style="position:absolute; left:68px; right:68px; bottom:300px; display:flex; justify-content:space-between; align-items:center;">
+        ${brand(d)}
+        <span class="site">${esc(d.footRight || "Watch on gagaflix.com")}</span>
+      </div>`;
+  },
+
+  /** Dedicated 1080x1920 catchy Reel cover (subtitle-free, 100% grid-safe for IG 3:4 profile). */
+  "reel-cover"(d) {
+    return `
+      ${photo(d.image, d.imagePos || "50% 35%")}
+      <div class="fill" style="background: linear-gradient(180deg, rgba(10,10,13,.68) 0%, rgba(10,10,13,.15) 32%, rgba(10,10,13,.15) 56%, rgba(10,10,13,.88) 84%, #0a0a0d 100%)"></div>
+      <div class="fill glow"></div>
+      <div style="position:absolute; left:68px; right:68px; top:280px; display:flex; justify-content:space-between; align-items:center;">
+        <span class="pill"><span class="dot"></span>${esc(d.pill || "Gaga news")}</span>
+        ${d.metaRight ? `<span class="meta">${esc(d.metaRight)}</span>` : ""}
+      </div>
+      <div style="position:absolute; left:68px; right:68px; bottom:390px;">
+        ${d.kicker ? `<div class="tagrow"><span class="play"></span><span class="tag">${esc(d.kicker)}</span></div>` : ""}
+        <h1 id="t" class="title" style="margin-top:18px; max-width:944px; text-shadow:0 6px 36px rgba(0,0,0,.85);">${esc(d.title)}</h1>
+        <div class="rule" style="margin:26px 0 18px; width:320px;"></div>
+        ${d.sub ? `<p class="meta">${esc(d.sub)}</p>` : ""}
+      </div>
+      <div style="position:absolute; left:68px; right:68px; bottom:295px; display:flex; justify-content:space-between; align-items:center;">
+        ${brand(d)}
+        <span class="site">${esc(d.footRight || "Watch on gagaflix.com")}</span>
+      </div>
+      <div class="grain"></div>`;
+  },
+
   /** Last slide of every carousel. */
   cta(d) {
     const imgs = (d.images || []).slice(0, 9);
@@ -242,9 +284,23 @@ const CARDS = {
 
 window.renderCard = (kind, d) => {
   const card = $("card");
+  const isReel = kind === "reel-overlay" || kind === "reel-cover";
+  const h = isReel ? "1920px" : "1350px";
+  document.documentElement.style.height = h;
+  document.body.style.height = h;
+  card.style.height = h;
+  if (kind === "reel-overlay") {
+    document.documentElement.style.background = "transparent";
+    document.body.style.background = "transparent";
+    card.style.background = "transparent";
+  } else {
+    document.documentElement.style.background = "#0a0a0d";
+    document.body.style.background = "#0a0a0d";
+    card.style.background = "#0a0a0d";
+  }
   card.style.setProperty("--a", d.accent || "#e04e20");
   card.innerHTML = CARDS[kind](d);
-  fit($("t"), d.titleMax || 150, 64, d.titleLines || 3);
+  fit($("t"), d.titleMax || (isReel ? 112 : 150), 58, d.titleLines || (isReel ? 2 : 3));
 };
 
 /** Wait for every image (or give up on it after 10 s). */

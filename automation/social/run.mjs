@@ -28,7 +28,7 @@ import { instagramConfigured, postCarousel, postImage, postReel } from "./instag
 import { enrich, freshNews, newsKey, sameStory, sentences } from "./news.mjs";
 import { openBrowser, renderCards, thumbCandidates } from "./render.mjs";
 import { renderSiteReel } from "./site-reel.mjs";
-import { renderNewsReel, renderPerformanceReel } from "./real-reel.mjs";
+import { cleanEditorialTitle, renderNewsReel, renderPerformanceReel } from "./real-reel.mjs";
 import { photosForStory } from "./photos.mjs";
 import { hostFile, loadState, saveState } from "./state.mjs";
 
@@ -490,10 +490,12 @@ async function reelPost(data, state, browser) {
 
 /* ---------------- real-media reels ---------------- */
 
-async function liveReelPost(data, state) {
+async function liveReelPost(data, state, browser) {
   const candidates = data.videos
     .filter((v) => (v.type === "live" || v.type === "mv") && /youtu\.?be/.test(v.url || ""))
-    .filter((v) => !state.posted[`live-reel:${v.id}`]);
+    .filter((v) => !state.posted[`live-reel:${v.id}`])
+    // Prefer newer HD/4K eras (2015+) first so vertical 9:16 crops look razor sharp
+    .sort((a, b) => String(b.date ?? "").localeCompare(String(a.date ?? "")));
   const pool = candidates.filter((v) => v.type === "live");
   const list = pool.length ? pool : candidates;
   if (!list.length) throw new Error("No unposted YouTube performance videos left in catalog.");
@@ -507,7 +509,7 @@ async function liveReelPost(data, state) {
     const candidate = list[(dayNumber + i) % list.length];
     const candidateEra = data.eras.find((e) => e.slug === candidate.era_slug) ?? null;
     console.log(`Trying performance clip (${i + 1}/${maxTries}): ${candidate.title}`);
-    rendered = await renderPerformanceReel({ video: candidate, era: candidateEra, outDir });
+    rendered = await renderPerformanceReel({ video: candidate, era: candidateEra, outDir, browser });
     if (rendered) {
       video = candidate;
       era = candidateEra;
@@ -574,6 +576,11 @@ function selectContextualVideos(contextText, era, videos) {
     if (v.type === "mv") score += 12;
     else if (v.type === "live") score += 10;
 
+    // Prefer newer HD/4K eras (2015+) slightly so vertical crops are crisp
+    const yr = Number(String(v.date ?? "").slice(0, 4));
+    if (yr >= 2018) score += 8;
+    else if (yr >= 2014) score += 4;
+
     return { v, score };
   });
 
@@ -586,7 +593,7 @@ function selectContextualVideos(contextText, era, videos) {
     const key = norm(v.title).split(" ").slice(0, 4).join(" ");
     if (seenKey.has(key)) continue;
     seenKey.add(key);
-    picked.push(v);
+    picked.push({ ...v, _matchScore: score });
     if (picked.length >= 6) break;
   }
   return picked;
@@ -599,28 +606,28 @@ async function newsReelPost(data, state, browser) {
   let story;
   let markKey = null;
   let match;
-  let imageUrl = null;
 
   if (stories.length) {
     story = await enrich(stories[0]);
     const found = photoFor(`${story.title} ${story.summary}`, data, state);
     const current = [...data.eras].sort((a, b) => b.sort - a.sort)[0] ?? null;
     match = found.named ? found : { video: found.video, era: current, untagged: true };
-    const avoid = new Set(state.recentPhotos ?? []);
-    const free = await photosForStory(story.title, avoid);
-    imageUrl =
-      [...(ARTICLE_IMAGES ? articlePhoto(story.articleImage) : []), ...free.map((f) => f.url), match.era?.image].filter(Boolean)[0] ??
-      null;
     markKey = newsKey(story.url);
   } else {
-    // No breaking news in the last 48h: build a narrated GAGAFLIX Spotlight Reel
-    // from an unposted timeline moment or catalog highlight so a 9:16 ElevenLabs
-    // video Reel is ALWAYS generated!
-    const moment = data.moments.find((m) => !state.posted[`spotlight-reel:m:${m.id}`]);
-    const vid = data.videos.find((v) => !state.posted[`spotlight-reel:v:${v.id}`] && thumbCandidates(v).length);
+    // No breaking news in the last 48h: ONLY pick a timeline moment that has a DIRECT
+    // matching video in our catalog (never narrate "The Meat Dress" over unrelated B-roll!).
+    const moment = data.moments.find((m) => {
+      if (state.posted[`spotlight-reel:m:${m.id}`]) return false;
+      const era = data.eras.find((e) => e.slug === m.era_slug) ?? null;
+      const top = selectContextualVideos(`${m.title} ${m.body ?? ""}`, era, data.videos)[0];
+      return Boolean(top && top._matchScore >= 95);
+    });
+    const vid = [...data.videos]
+      .filter((v) => !state.posted[`spotlight-reel:v:${v.id}`] && (v.type === "mv" || v.type === "live") && /youtu\.?be/.test(v.url || ""))
+      .sort((a, b) => String(b.date ?? "").localeCompare(String(a.date ?? "")))[0];
     if (moment) {
       const era = data.eras.find((e) => e.slug === moment.era_slug) ?? null;
-      const near = data.videos.find((v) => v.era_slug === moment.era_slug && thumbCandidates(v).length) ?? vid ?? null;
+      const near = selectContextualVideos(`${moment.title} ${moment.body ?? ""}`, era, data.videos)[0] ?? vid ?? null;
       story = {
         title: moment.title,
         summary: moment.body || `A defining moment from ${era ? theEra(era.name) : "Lady Gaga's career"}.`,
@@ -628,11 +635,10 @@ async function newsReelPost(data, state, browser) {
         url: SITE_URL,
       };
       match = { video: near, era, untagged: !era };
-      imageUrl = [moment.image_url, ...(near ? thumbCandidates(near) : []), era?.image].filter(Boolean)[0] ?? null;
       markKey = `spotlight-reel:m:${moment.id}`;
     } else if (vid) {
       const era = data.eras.find((e) => e.slug === vid.era_slug) ?? null;
-      const cleanTitle = vid.title.replace(/^Lady Gaga\s*[-—–:]\s*/i, "").trim();
+      const cleanTitle = cleanEditorialTitle(vid.title);
       story = {
         title: cleanTitle,
         summary: `Relive this iconic ${era ? `${era.name} era ` : ""}moment — streaming free in HD on Gagaflix.`,
@@ -640,7 +646,6 @@ async function newsReelPost(data, state, browser) {
         url: SITE_URL,
       };
       match = { video: vid, era, untagged: !era };
-      imageUrl = [...thumbCandidates(vid), era?.image].filter(Boolean)[0] ?? null;
       markKey = `spotlight-reel:v:${vid.id}`;
     } else {
       throw new Error("Sem notícias recentes nem itens de catálogo disponíveis para gerar News Reel.");
@@ -657,6 +662,7 @@ async function newsReelPost(data, state, browser) {
     videos: contextVideos,
     video: match.video,
     outDir,
+    browser,
   });
   if (!rendered) {
     throw new Error("Não foi possível gerar o News Reel em vídeo (sem footage nem imagem HD disponível).");
