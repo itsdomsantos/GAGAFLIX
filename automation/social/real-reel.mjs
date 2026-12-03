@@ -306,7 +306,7 @@ function writeVoiceoverAss(rawScript, durationSec, assPath) {
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    "Style: Caption,Archivo,58,&H00FFFFFF,&H00FFFFFF,&H000A0A0D,&H80000000,-1,0,0,0,100,100,0.5,0,1,4.5,2,2,80,80,360,1",
+    "Style: Caption,Archivo,56,&H00FFFFFF,&H00FFFFFF,&H000A0A0D,&H80000000,-1,0,0,0,100,100,0.5,0,1,4.5,2,2,80,80,420,1",
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
@@ -340,57 +340,58 @@ function buildTextOverlays({ pill, headlineLines, subtitle, accent = "#E04E20", 
   const filters = [];
 
   if (topHeadline) {
-    // 1. Solid accent top pill bar with crisp black uppercase text
+    // Instagram 3:4 profile grid safe zone is y=240..1680 inside 1080x1920!
+    // Keep pill, 2-tone headline AND bottom CTA strictly inside y=285..1625 so NOTHING is ever cropped.
     if (pill) {
       filters.push(
-        `drawtext=fontfile='${font}':text='${escDrawtext(pill.toUpperCase())}':fontcolor=0x0A0A0D:fontsize=30:x=(w-text_w)/2:y=146:box=1:boxcolor=${acc}@0.96:boxborderw=18`,
+        `drawtext=fontfile='${font}':text='${escDrawtext(pill.toUpperCase())}':fontcolor=0x0A0A0D:fontsize=29:x=(w-text_w)/2:y=290:box=1:boxcolor=${acc}@0.96:boxborderw=16`,
       );
     }
 
     // 2. High-contrast 2-tone Archivo headline (Line 1 white, Line 2+ accent orange/era color)
-    const startY = 232;
+    const startY = 372;
     headlineLines.forEach((line, idx) => {
       const color = idx === 0 ? "white" : acc;
       filters.push(
-        `drawtext=fontfile='${font}':text='${escDrawtext(line.toUpperCase())}':fontcolor=${color}:fontsize=72:x=(w-text_w)/2:y=${startY + idx * 80}:borderw=4:bordercolor=black@0.88:shadowcolor=black@0.85:shadowx=0:shadowy=5`,
+        `drawtext=fontfile='${font}':text='${escDrawtext(line.toUpperCase())}':fontcolor=${color}:fontsize=70:x=(w-text_w)/2:y=${startY + idx * 78}:borderw=4:bordercolor=black@0.88:shadowcolor=black@0.85:shadowx=0:shadowy=5`,
       );
     });
 
-    // 3. Bottom framed CTA bar (dark interior + thin accent border)
+    // 3. Bottom framed CTA bar (inside 3:4 grid safe zone AND above IG Reels bottom UI)
     if (subtitle) {
-      const boxW = 720;
-      const boxH = 66;
+      const boxW = 700;
+      const boxH = 62;
       const boxX = Math.round((1080 - boxW) / 2);
-      const boxY = 1650;
+      const boxY = 1560;
       filters.push(`drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=${boxH}:color=black@0.68:t=fill`);
       filters.push(`drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=${boxH}:color=${acc}@0.95:t=3`);
       filters.push(
-        `drawtext=fontfile='${font}':text='${escDrawtext(subtitle.toUpperCase())}':fontcolor=white:fontsize=30:x=(w-text_w)/2:y=${boxY + 19}:shadowcolor=black@0.8:shadowx=0:shadowy=2`,
+        `drawtext=fontfile='${font}':text='${escDrawtext(subtitle.toUpperCase())}':fontcolor=white:fontsize=28:x=(w-text_w)/2:y=${boxY + 18}:shadowcolor=black@0.8:shadowx=0:shadowy=2`,
       );
     }
   } else {
-    // Live Performance Reel (no voiceover): solid accent top badge + 2-tone title at bottom
+    // Live Performance Reel (no voiceover): strictly inside 3:4 profile grid safe zone (y=290..1620)
     if (pill) {
       filters.push(
-        `drawtext=fontfile='${font}':text='${escDrawtext(pill.toUpperCase())}':fontcolor=0x0A0A0D:fontsize=30:x=(w-text_w)/2:y=146:box=1:boxcolor=${acc}@0.96:boxborderw=18`,
+        `drawtext=fontfile='${font}':text='${escDrawtext(pill.toUpperCase())}':fontcolor=0x0A0A0D:fontsize=29:x=(w-text_w)/2:y=290:box=1:boxcolor=${acc}@0.96:boxborderw=16`,
       );
     }
-    const baseY = 1430 - (headlineLines.length - 1) * 84;
+    const baseY = 1360 - (headlineLines.length - 1) * 82;
     headlineLines.forEach((line, idx) => {
       const color = idx === 0 ? "white" : acc;
       filters.push(
-        `drawtext=fontfile='${font}':text='${escDrawtext(line.toUpperCase())}':fontcolor=${color}:fontsize=76:x=(w-text_w)/2:y=${baseY + idx * 84}:borderw=4:bordercolor=black@0.88:shadowcolor=black@0.85:shadowx=0:shadowy=5`,
+        `drawtext=fontfile='${font}':text='${escDrawtext(line.toUpperCase())}':fontcolor=${color}:fontsize=74:x=(w-text_w)/2:y=${baseY + idx * 82}:borderw=4:bordercolor=black@0.88:shadowcolor=black@0.85:shadowx=0:shadowy=5`,
       );
     });
     if (subtitle) {
-      const boxW = 720;
-      const boxH = 64;
+      const boxW = 700;
+      const boxH = 62;
       const boxX = Math.round((1080 - boxW) / 2);
-      const boxY = 1650;
+      const boxY = 1560;
       filters.push(`drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=${boxH}:color=black@0.68:t=fill`);
       filters.push(`drawbox=x=${boxX}:y=${boxY}:w=${boxW}:h=${boxH}:color=${acc}@0.95:t=3`);
       filters.push(
-        `drawtext=fontfile='${font}':text='${escDrawtext(subtitle.toUpperCase())}':fontcolor=white:fontsize=29:x=(w-text_w)/2:y=${boxY + 18}:shadowcolor=black@0.8:shadowx=0:shadowy=2`,
+        `drawtext=fontfile='${font}':text='${escDrawtext(subtitle.toUpperCase())}':fontcolor=white:fontsize=28:x=(w-text_w)/2:y=${boxY + 18}:shadowcolor=black@0.8:shadowx=0:shadowy=2`,
       );
     }
   }
@@ -648,6 +649,14 @@ export async function renderNewsReel({ story, era, videos = [], video, outDir })
   const finalVideo = join(outDir, "reel.mp4");
   const cover = join(outDir, "cover.jpg");
   await appendOutro(mainClip, finalVideo);
-  await extractCover(finalVideo, cover, 1.5);
+  // Render a clean, subtitle-free catchy cover (100% inside IG 3:4 profile grid safe zone)
+  await runFfmpeg([
+    "-ss", "1.5",
+    "-i", stitched,
+    "-vframes", "1",
+    "-vf", ["vignette=PI/5", ...textFilters].join(","),
+    "-q:v", "2",
+    cover,
+  ]);
   return { video: finalVideo, cover, mode: "news-reel", ttsProvider: tts.provider, clipsUsed: normClips.length };
 }

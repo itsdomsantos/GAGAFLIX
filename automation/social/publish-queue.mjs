@@ -27,7 +27,7 @@ async function main() {
   try {
     let igId;
     if (item.media_type === "video") {
-      igId = await postReel(item.media_url, item.caption);
+      igId = await postReel(item.media_url, item.caption, item.source_url || undefined);
     } else if (item.media_type === "carousel") {
       const urls = JSON.parse(item.media_url);
       if (!Array.isArray(urls) || !urls.length) throw new Error("Invalid carousel media_url JSON");

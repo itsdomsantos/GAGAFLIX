@@ -163,6 +163,7 @@ async function ship({ kind, title, files, caption, video }) {
       caption,
       media_url: mediaUrl,
       media_type: mediaType,
+      source_url: videoUrl ? (urls[0] ?? null) : null,
       status: "pending",
     })
     .select("id")

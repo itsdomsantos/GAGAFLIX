@@ -30,7 +30,7 @@ async function waitContainer(id: string, token: string) {
 }
 
 /** Publishes an approved Reel, Image, or Carousel directly via Meta Graph API when IG env vars are on Vercel. */
-async function publishDirectToInstagram(item: { media_url: string; media_type: string; caption: string }) {
+async function publishDirectToInstagram(item: { media_url: string; media_type: string; caption: string; source_url?: string | null }) {
   const igUserId = process.env.IG_USER_ID || process.env.INSTAGRAM_USER_ID || process.env.INSTAGRAM_ACCOUNT_ID;
   const token = process.env.IG_ACCESS_TOKEN || process.env.INSTAGRAM_ACCESS_TOKEN;
   if (!igUserId || !token) return null;
@@ -66,7 +66,9 @@ async function publishDirectToInstagram(item: { media_url: string; media_type: s
     const createParams = new URLSearchParams({
       caption: item.caption,
       access_token: token,
-      ...(isVideo ? { media_type: "REELS", video_url: item.media_url } : { image_url: item.media_url }),
+      ...(isVideo
+        ? { media_type: "REELS", video_url: item.media_url, ...(item.source_url ? { cover_url: item.source_url } : {}) }
+        : { image_url: item.media_url }),
     });
     const cRes = await fetch(`https://graph.facebook.com/v21.0/${igUserId}/media`, {
       method: "POST",
@@ -134,6 +136,7 @@ export async function POST(request: Request) {
       media_url: item.media_url,
       media_type: item.media_type,
       caption: finalCaption,
+      source_url: item.source_url,
     });
 
     if (direct?.published) {
