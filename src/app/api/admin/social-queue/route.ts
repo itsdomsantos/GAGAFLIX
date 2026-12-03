@@ -1,6 +1,7 @@
+import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { dispatchPublishQueue, hasGithubToken } from "@/lib/github";
-import { getServerClient, hasSupabase } from "@/lib/supabase";
+import { hasSupabase, supabaseAnonKey, supabaseUrl } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
 
@@ -8,7 +9,10 @@ async function requireAdmin(request: Request) {
   if (!hasSupabase) return null;
   const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   if (!token) return null;
-  const supabase = getServerClient();
+  const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
   const { data, error } = await supabase.auth.getUser(token);
   return !error && data.user ? supabase : null;
 }
