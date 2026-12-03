@@ -548,14 +548,58 @@ async function liveReelPost(data, state) {
 async function newsReelPost(data, state, browser) {
   const stories = await freshNews(state, now);
   console.log(`${stories.length} fresh Gaga stories for news-reel`);
-  if (!stories.length) return null;
-  const story = await enrich(stories[0]);
-  const found = photoFor(`${story.title} ${story.summary}`, data, state);
-  const current = [...data.eras].sort((a, b) => b.sort - a.sort)[0] ?? null;
-  const match = found.named ? found : { video: found.video, era: current, untagged: true };
-  const avoid = new Set(state.recentPhotos ?? []);
-  const free = await photosForStory(story.title, avoid);
-  const imageUrl = [...(ARTICLE_IMAGES ? articlePhoto(story.articleImage) : []), ...free.map((f) => f.url), match.era?.image].filter(Boolean)[0] ?? null;
+
+  let story;
+  let markKey = null;
+  let match;
+  let imageUrl = null;
+
+  if (stories.length) {
+    story = await enrich(stories[0]);
+    const found = photoFor(`${story.title} ${story.summary}`, data, state);
+    const current = [...data.eras].sort((a, b) => b.sort - a.sort)[0] ?? null;
+    match = found.named ? found : { video: found.video, era: current, untagged: true };
+    const avoid = new Set(state.recentPhotos ?? []);
+    const free = await photosForStory(story.title, avoid);
+    imageUrl =
+      [...(ARTICLE_IMAGES ? articlePhoto(story.articleImage) : []), ...free.map((f) => f.url), match.era?.image].filter(Boolean)[0] ??
+      null;
+    markKey = newsKey(story.url);
+  } else {
+    // No breaking news in the last 48h: build a narrated GAGAFLIX Spotlight Reel
+    // from an unposted timeline moment or catalog highlight so a 9:16 ElevenLabs
+    // video Reel is ALWAYS generated!
+    const moment = data.moments.find((m) => !state.posted[`spotlight-reel:m:${m.id}`]);
+    const vid = data.videos.find((v) => !state.posted[`spotlight-reel:v:${v.id}`] && thumbCandidates(v).length);
+    if (moment) {
+      const era = data.eras.find((e) => e.slug === moment.era_slug) ?? null;
+      const near = data.videos.find((v) => v.era_slug === moment.era_slug && thumbCandidates(v).length) ?? vid ?? null;
+      story = {
+        title: moment.title,
+        summary: moment.body || `A defining moment from ${era ? theEra(era.name) : "Lady Gaga's career"}.`,
+        outlet: "GAGAFLIX ARCHIVE",
+        url: SITE_URL,
+      };
+      match = { video: near, era, untagged: !era };
+      imageUrl = [moment.image_url, ...(near ? thumbCandidates(near) : []), era?.image].filter(Boolean)[0] ?? null;
+      markKey = `spotlight-reel:m:${moment.id}`;
+    } else if (vid) {
+      const era = data.eras.find((e) => e.slug === vid.era_slug) ?? null;
+      const cleanTitle = vid.title.replace(/^Lady Gaga\s*[-—–:]\s*/i, "").trim();
+      story = {
+        title: cleanTitle,
+        summary: `Relive this iconic ${era ? `${era.name} era ` : ""}moment — streaming free in HD on Gagaflix.`,
+        outlet: "GAGAFLIX ARCHIVE",
+        url: SITE_URL,
+      };
+      match = { video: vid, era, untagged: !era };
+      imageUrl = [...thumbCandidates(vid), era?.image].filter(Boolean)[0] ?? null;
+      markKey = `spotlight-reel:v:${vid.id}`;
+    } else {
+      throw new Error("Sem notícias recentes nem itens de catálogo disponíveis para gerar News Reel.");
+    }
+    console.log(`No 48h breaking news — generating narrated GAGAFLIX Spotlight Reel: ${story.title}`);
+  }
 
   const rendered = await renderNewsReel({
     story,
@@ -572,7 +616,7 @@ async function newsReelPost(data, state, browser) {
     `${story.title} 📰`,
     ...(story.summary ? ["", story.summary] : []),
     "",
-    `Source: ${story.outlet}.`,
+    story.outlet === "GAGAFLIX ARCHIVE" ? "From the GAGAFLIX archive." : `Source: ${story.outlet}.`,
     "Every Lady Gaga era, video and moment on GAGAFLIX · link in bio",
     "",
     NOTE,
@@ -590,10 +634,12 @@ async function newsReelPost(data, state, browser) {
   return {
     id,
     mark: () => {
-      state.posted[newsKey(story.url)] = now.toISOString();
-      state.recentNews = [...(state.recentNews ?? []), { title: story.title, at: now.toISOString() }]
-        .filter((r) => now - new Date(r.at) < 10 * 864e5)
-        .slice(-80);
+      if (markKey) state.posted[markKey] = now.toISOString();
+      if (stories.length) {
+        state.recentNews = [...(state.recentNews ?? []), { title: story.title, at: now.toISOString() }]
+          .filter((r) => now - new Date(r.at) < 10 * 864e5)
+          .slice(-80);
+      }
     },
   };
 }
