@@ -545,6 +545,52 @@ async function liveReelPost(data, state) {
   };
 }
 
+/**
+ * Context-aware B-roll selector: reads the story title + summary/caption,
+ * ranks videos that match songs, events, tours, or keywords mentioned in the text
+ * FIRST (e.g. "Just Dance and Poker Face" -> Just Dance + Poker Face MVs),
+ * then fills up to 6 candidates from the exact same era (preferring MV & live footage).
+ */
+function selectContextualVideos(contextText, era, videos) {
+  const ctx = ` ${norm(contextText)} `;
+  const ytVideos = videos.filter((v) => /youtu\.?be/.test(v.url || ""));
+  const scored = ytVideos.map((v) => {
+    const parts = v.title.split(/\s[—–-]\s|:\s/);
+    const main = parts.length > 1 && /^\s*(lady\s+)?gaga\b/i.test(parts[0]) ? parts[1] : parts[0];
+    const clean = norm(main.split(/\s\(/)[0]);
+    const tokens = clean.split(" ").filter((w) => w.length >= 4 && !GENERIC.has(w) && w !== "lady" && w !== "gaga");
+    let score = 0;
+
+    // Exact song / event title mentioned in story or caption (highest priority!)
+    if (clean.length >= 4 && !GENERIC.has(clean) && ctx.includes(` ${clean} `)) score += 100;
+    // Partial keyword matches (e.g. "coachella", "oscars", "mayhem", "super bowl")
+    for (const tok of tokens) {
+      if (ctx.includes(` ${tok} `)) score += 20;
+    }
+    if (v.event && ctx.includes(` ${norm(v.event)} `)) score += 45;
+    if (era && v.era_slug === era.slug) score += 30;
+    // Prefer visually rich music videos & live performances over static interviews
+    if (v.type === "mv") score += 12;
+    else if (v.type === "live") score += 10;
+
+    return { v, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+  // Deduplicate by normalized song/title so we get 3 genuinely different cuts (not 3 copies of Just Dance)
+  const picked = [];
+  const seenKey = new Set();
+  for (const { v, score } of scored) {
+    if (score <= 0 && picked.length >= 3) break;
+    const key = norm(v.title).split(" ").slice(0, 4).join(" ");
+    if (seenKey.has(key)) continue;
+    seenKey.add(key);
+    picked.push(v);
+    if (picked.length >= 6) break;
+  }
+  return picked;
+}
+
 async function newsReelPost(data, state, browser) {
   const stories = await freshNews(state, now);
   console.log(`${stories.length} fresh Gaga stories for news-reel`);
@@ -601,11 +647,14 @@ async function newsReelPost(data, state, browser) {
     console.log(`No 48h breaking news — generating narrated GAGAFLIX Spotlight Reel: ${story.title}`);
   }
 
+  const contextVideos = selectContextualVideos(`${story.title} ${story.summary ?? ""}`, match.era, data.videos);
+  console.log(`Contextual B-roll picks (${contextVideos.length}): ${contextVideos.slice(0, 3).map((v) => v.title).join(" | ")}`);
+
   const rendered = await renderNewsReel({
     story,
     era: match.era,
+    videos: contextVideos,
     video: match.video,
-    imageUrl,
     outDir,
   });
   if (!rendered) {

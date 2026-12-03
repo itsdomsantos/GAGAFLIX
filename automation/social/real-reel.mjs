@@ -96,40 +96,58 @@ async function probeDuration(file) {
 export async function synthesizeVoiceover(text, outAudioPath) {
   const apiKey = process.env.ELEVENLABS_API_KEY?.trim();
   const voiceId = process.env.ELEVENLABS_VOICE_ID?.trim() || DEFAULT_EL_VOICE;
-  const modelId = process.env.ELEVENLABS_MODEL_ID?.trim() || DEFAULT_EL_MODEL;
+  const primaryModel = process.env.ELEVENLABS_MODEL_ID?.trim() || DEFAULT_EL_MODEL;
 
   if (apiKey) {
-    try {
-      const isV3 = modelId === "eleven_v3";
-      const elText = prepareTtsText(text, { allowAudioTags: isV3 });
-      const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`, {
-        method: "POST",
-        headers: {
-          "xi-api-key": apiKey,
-          "Content-Type": "application/json",
-          Accept: "audio/mpeg",
-        },
-        body: JSON.stringify({
-          text: elText,
-          model_id: modelId,
-          voice_settings: isV3
-            ? { stability: 0.5, similarity_boost: 0.78 }
-            : { stability: 0.45, similarity_boost: 0.78, style: 0.35, use_speaker_boost: true },
-        }),
-      });
-      if (res.ok) {
-        const buf = Buffer.from(await res.arrayBuffer());
-        if (buf.length > 2000) {
-          writeFileSync(outAudioPath, buf);
-          console.log(`✓ TTS generated via ElevenLabs (${voiceId}, ${modelId})`);
-          return { provider: "elevenlabs", path: outAudioPath };
+    // Try primary model (eleven_v3 with audio tags), then retry SAME ElevenLabs voice
+    // with eleven_multilingual_v2 if v3 rejects parameters/tier — ONLY fall back to
+    // Edge-TTS when credits are exhausted (402/429) or key is invalid (401).
+    const attempts =
+      primaryModel === "eleven_v3"
+        ? [
+            { model: "eleven_v3", allowTags: true, bodyExtra: {} },
+            {
+              model: "eleven_multilingual_v2",
+              allowTags: false,
+              bodyExtra: { voice_settings: { stability: 0.45, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true } },
+            },
+          ]
+        : [
+            {
+              model: primaryModel,
+              allowTags: false,
+              bodyExtra: { voice_settings: { stability: 0.45, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true } },
+            },
+          ];
+
+    for (const att of attempts) {
+      try {
+        const elText = prepareTtsText(text, { allowAudioTags: att.allowTags });
+        const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`, {
+          method: "POST",
+          headers: {
+            "xi-api-key": apiKey,
+            "Content-Type": "application/json",
+            Accept: "audio/mpeg",
+          },
+          body: JSON.stringify({ text: elText, model_id: att.model, ...att.bodyExtra }),
+        });
+        if (res.ok) {
+          const buf = Buffer.from(await res.arrayBuffer());
+          if (buf.length > 2000) {
+            writeFileSync(outAudioPath, buf);
+            console.log(`✓ TTS generated via ElevenLabs (voice=${voiceId}, model=${att.model})`);
+            return { provider: "elevenlabs", model: att.model, voiceId, path: outAudioPath };
+          }
+        } else {
+          const errTxt = await res.text().catch(() => "");
+          console.warn(`⚠ ElevenLabs (${att.model}, voice=${voiceId}) returned ${res.status}: ${errTxt.slice(0, 220)}`);
+          // Out of credits or invalid key -> stop retrying ElevenLabs and fall back to Edge-TTS
+          if (res.status === 401 || res.status === 402 || res.status === 429) break;
         }
-      } else {
-        const errTxt = await res.text().catch(() => "");
-        console.warn(`⚠ ElevenLabs returned ${res.status} (${errTxt.slice(0, 160)}) — falling back to Edge-TTS`);
+      } catch (err) {
+        console.warn(`⚠ ElevenLabs (${att.model}) network error: ${err.message}`);
       }
-    } catch (err) {
-      console.warn(`⚠ ElevenLabs error (${err.message}) — falling back to Edge-TTS`);
     }
   } else {
     console.log("ℹ ELEVENLABS_API_KEY not set — using free Edge-TTS female fallback (en-GB-SoniaNeural)");
@@ -189,7 +207,8 @@ async function downloadYoutubeClip(url, outFile) {
         return outFile;
       }
     } catch (err) {
-      console.warn(`⚠ yt-dlp (${client}) failed for ${url}: ${err.message.slice(0, 140)}`);
+      const detail = (err.stderr || err.message || "").replace(/\s+/g, " ").trim().slice(0, 220);
+      console.warn(`⚠ yt-dlp (${client}) failed for ${url}: ${detail}`);
     }
   }
   return null;
@@ -227,20 +246,20 @@ function buildTextOverlays({ pill, headlineLines, subtitle }) {
 
   if (pill) {
     filters.push(
-      `drawtext=fontfile='${font}':text='${escDrawtext(pill.toUpperCase())}':fontcolor=white@0.95:fontsize=30:x=(w-text_w)/2:y=140:shadowcolor=black@0.85:shadowx=0:shadowy=3:box=1:boxcolor=black@0.42:boxborderw=18`,
+      `drawtext=fontfile='${font}':text='${escDrawtext(pill.toUpperCase())}':fontcolor=white@0.95:fontsize=36:x=(w-text_w)/2:y=145:shadowcolor=black@0.85:shadowx=0:shadowy=3:box=1:boxcolor=black@0.48:boxborderw=20`,
     );
   }
 
-  const baseY = 1480 - (headlineLines.length - 1) * 64;
+  const baseY = 1440 - (headlineLines.length - 1) * 84;
   headlineLines.forEach((line, idx) => {
     filters.push(
-      `drawtext=fontfile='${font}':text='${escDrawtext(line.toUpperCase())}':fontcolor=white:fontsize=56:x=(w-text_w)/2:y=${baseY + idx * 66}:shadowcolor=black@0.92:shadowx=0:shadowy=4`,
+      `drawtext=fontfile='${font}':text='${escDrawtext(line.toUpperCase())}':fontcolor=white:fontsize=76:x=(w-text_w)/2:y=${baseY + idx * 86}:shadowcolor=black@0.95:shadowx=0:shadowy=5`,
     );
   });
 
   if (subtitle) {
     filters.push(
-      `drawtext=fontfile='${font}':text='${escDrawtext(subtitle)}':fontcolor=0xDCDCE4:fontsize=30:x=(w-text_w)/2:y=${baseY + headlineLines.length * 66 + 22}:shadowcolor=black@0.9:shadowx=0:shadowy=3`,
+      `drawtext=fontfile='${font}':text='${escDrawtext(subtitle)}':fontcolor=0xE4E4EC:fontsize=34:x=(w-text_w)/2:y=${baseY + headlineLines.length * 86 + 24}:shadowcolor=black@0.92:shadowx=0:shadowy=3`,
     );
   }
 
@@ -332,9 +351,10 @@ export async function renderPerformanceReel({ video, era, outDir }) {
 }
 
 /**
- * 2. NEWS REEL (ElevenLabs female voiceover + Edge-TTS fallback + real footage or HD photo motion).
+ * 2. NEWS / SPOTLIGHT REEL (ElevenLabs v3 voiceover + 2-3 real matching video cuts with smooth xfade + metallic outro).
+ * NEVER uses shaky static photos — strictly real video footage from the matching era/context!
  */
-export async function renderNewsReel({ story, era, video, imageUrl, outDir }) {
+export async function renderNewsReel({ story, era, videos = [], video, outDir }) {
   mkdirSync(outDir, { recursive: true });
   const script = [
     `[excited] ${story.title.replace(/\s+/g, " ").trim()}.`,
@@ -346,95 +366,134 @@ export async function renderNewsReel({ story, era, video, imageUrl, outDir }) {
 
   const voPath = join(outDir, "voiceover.mp3");
   const tts = await synthesizeVoiceover(script, voPath);
-  const voDur = Math.max(8, (await probeDuration(voPath)) + 0.6);
-  const clipDur = Math.min(30, voDur);
+  const voDur = Math.max(9, (await probeDuration(voPath)) + 0.7);
+  const totalClipDur = Math.min(32, voDur);
 
-  const lines = wrapLines(story.title, 22, 3);
-  const subtitle = `Source: ${story.outlet}`;
-  const textFilters = buildTextOverlays({ pill: "GAGA NEWS", headlineLines: lines, subtitle });
+  // Build candidate pool of real matching videos (prefer 3 distinct clips from the same era/context)
+  const pool = [...videos, ...(video ? [video] : [])].filter((v, i, arr) => v?.url && arr.findIndex((x) => x.url === v.url) === i);
+  const downloadedClips = [];
+  for (const cand of pool) {
+    if (downloadedClips.length >= 3) break;
+    const rawPath = join(outDir, `bg-${downloadedClips.length + 1}.mp4`);
+    console.log(`Downloading matching B-roll (${downloadedClips.length + 1}/3): ${cand.title}`);
+    const file = await downloadYoutubeClip(cand.url, rawPath);
+    if (file) downloadedClips.push({ file, title: cand.title });
+  }
 
-  const mainClip = join(outDir, "main.mp4");
-  const rawPath = join(outDir, "bg-source.mp4");
-  // On GitHub Actions without YT_COOKIES, skip slow blocked YouTube attempts and use HD photo motion directly
-  const canTryYt = Boolean(video?.url) && (process.env.GITHUB_ACTIONS !== "true" || Boolean(process.env.YT_COOKIES?.trim()));
-  const downloaded = canTryYt ? await downloadYoutubeClip(video.url, rawPath) : null;
+  if (!downloadedClips.length) {
+    throw new Error(
+      "Não foi possível descarregar vídeos reais do YouTube para este Reel (verifica se o secret YT_COOKIES está atualizado).",
+    );
+  }
 
-  if (downloaded) {
-    const totalDur = await probeDuration(rawPath);
-    const startSec = totalDur > 50 ? Math.min(25, Math.max(0, totalDur - clipDur - 5)) : 0;
-    const crop = await detectCropFilter(rawPath, startSec);
+  // Trim and normalize each B-roll clip to 1080x1920 30fps full-bleed (auto-cropped letterbox, lanczos)
+  const fadeDur = 0.4;
+  const n = downloadedClips.length;
+  const segDur = (totalClipDur + fadeDur * (n - 1)) / n;
+  const normClips = [];
+
+  for (let i = 0; i < n; i++) {
+    const src = downloadedClips[i].file;
+    const dur = await probeDuration(src);
+    // Pick a dynamic visual moment (25% / 45% / 60% into the video so cuts feel energetic)
+    const ratio = [0.28, 0.48, 0.62][i % 3];
+    const startSec = dur > segDur + 20 ? Math.min(Math.round(dur * ratio), dur - segDur - 5) : Math.max(0, Math.min(8, dur - segDur));
+    const crop = await detectCropFilter(src, startSec);
+    const outSeg = join(outDir, `seg-${i + 1}.mp4`);
+
     const vf = [
       ...(crop ? [crop] : []),
       "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos",
       "crop=1080:1920",
       "eq=brightness=-0.06:contrast=1.06",
       "fps=30",
-      ...textFilters,
-      `fade=t=out:st=${Math.max(1, clipDur - 0.4).toFixed(2)}:d=0.4`,
+      "setsar=1",
+      "format=yuv420p",
     ].join(",");
 
-    // Voiceover loud (-11 LUFS) + original video audio ducked underneath (-22 dB)
     await runFfmpeg([
       "-ss", String(startSec),
-      "-t", String(clipDur),
-      "-i", rawPath,
-      "-i", voPath,
+      "-t", segDur.toFixed(2),
+      "-i", src,
       "-vf", vf,
-      "-filter_complex",
-      "[0:a]volume=0.10,aresample=48000[bg];" +
-        "[1:a]loudnorm=I=-11:TP=-1.0:LRA=7,aresample=48000[vo];" +
-        "[bg][vo]amix=inputs=2:duration=longest:dropout_transition=2,afade=t=out:st=" +
-        Math.max(1, clipDur - 0.4).toFixed(2) +
-        ":d=0.4[a]",
-      "-map", "0:v",
-      "-map", "[a]",
-      "-t", String(clipDur),
+      "-af", "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo",
       "-c:v", "libx264",
-      "-preset", "medium",
+      "-preset", "fast",
       "-crf", "17",
-      "-pix_fmt", "yuv420p",
       "-c:a", "aac",
       "-b:a", "192k",
-      mainClip,
+      outSeg,
     ]);
-  } else if (imageUrl) {
-    // Graceful cloud fallback: HD photo with smooth Ken Burns zoompan + voiceover
-    const imgPath = join(outDir, "bg.jpg");
-    const res = await fetch(imageUrl, { headers: { "User-Agent": "gagaflix-autopilot/1.0" } });
-    if (!res.ok) return null;
-    writeFileSync(imgPath, Buffer.from(await res.arrayBuffer()));
-    const frames = Math.round(clipDur * 30);
-    const vf = [
-      "scale=1280:2276:force_original_aspect_ratio=increase:flags=lanczos",
-      "crop=1280:2276",
-      `zoompan=z='min(zoom+0.0007,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=1080x1920:fps=30`,
-      "eq=brightness=-0.06:contrast=1.05",
-      ...textFilters,
-      `fade=t=out:st=${Math.max(1, clipDur - 0.4).toFixed(2)}:d=0.4`,
-    ].join(",");
-
-    await runFfmpeg([
-      "-loop", "1",
-      "-i", imgPath,
-      "-i", voPath,
-      "-vf", vf,
-      "-af", `loudnorm=I=-11:TP=-1.0:LRA=7,aresample=48000`,
-      "-t", String(clipDur),
-      "-c:v", "libx264",
-      "-preset", "medium",
-      "-crf", "17",
-      "-pix_fmt", "yuv420p",
-      "-c:a", "aac",
-      "-b:a", "192k",
-      mainClip,
-    ]);
-  } else {
-    return null;
+    normClips.push(outSeg);
   }
+
+  // Stitch the 1-3 clips together with smooth news-outlet xfade transitions
+  const stitched = join(outDir, "stitched.mp4");
+  if (normClips.length === 1) {
+    await runFfmpeg(["-i", normClips[0], "-c", "copy", stitched]);
+  } else {
+    const inputs = normClips.flatMap((c) => ["-i", c]);
+    let vChain = "";
+    let aChain = "";
+    let curV = "0:v";
+    let curA = "0:a";
+    for (let i = 1; i < normClips.length; i++) {
+      const offset = (segDur * i - fadeDur * i).toFixed(2);
+      const nextV = i === normClips.length - 1 ? "vout" : `v${i}`;
+      const nextA = i === normClips.length - 1 ? "aout" : `a${i}`;
+      vChain += `[${curV}][${i}:v]xfade=transition=fade:duration=${fadeDur}:offset=${offset}[${nextV}];`;
+      aChain += `[${curA}][${i}:a]acrossfade=d=${fadeDur}[${nextA}];`;
+      curV = nextV;
+      curA = nextA;
+    }
+    await runFfmpeg([
+      ...inputs,
+      "-filter_complex",
+      (vChain + aChain).replace(/;$/, ""),
+      "-map", "[vout]",
+      "-map", "[aout]",
+      "-c:v", "libx264",
+      "-preset", "fast",
+      "-crf", "17",
+      "-pix_fmt", "yuv420p",
+      "-c:a", "aac",
+      "-b:a", "192k",
+      stitched,
+    ]);
+  }
+
+  // Overlay crisp Archivo headlines + mix loud -11 LUFS ElevenLabs voiceover over ducked Gaga audio
+  const lines = wrapLines(story.title, 20, 3);
+  const pill = story.outlet === "GAGAFLIX ARCHIVE" ? (era ? `GAGAFLIX · ${era.name} ERA` : "GAGAFLIX ARCHIVE") : "GAGA NEWS";
+  const subtitle = story.outlet === "GAGAFLIX ARCHIVE" ? "Watch full era on gagaflix.com" : `Source: ${story.outlet}`;
+  const textFilters = buildTextOverlays({ pill, headlineLines: lines, subtitle });
+
+  const mainClip = join(outDir, "main.mp4");
+  await runFfmpeg([
+    "-i", stitched,
+    "-i", voPath,
+    "-vf", [...textFilters, `fade=t=out:st=${Math.max(1, totalClipDur - 0.4).toFixed(2)}:d=0.4`].join(","),
+    "-filter_complex",
+    "[0:a]volume=0.12,aresample=48000[bg];" +
+      "[1:a]loudnorm=I=-11:TP=-1.0:LRA=7,aresample=48000[vo];" +
+      "[bg][vo]amix=inputs=2:duration=longest:dropout_transition=2,afade=t=out:st=" +
+      Math.max(1, totalClipDur - 0.4).toFixed(2) +
+      ":d=0.4[a]",
+    "-map", "0:v",
+    "-map", "[a]",
+    "-t", totalClipDur.toFixed(2),
+    "-c:v", "libx264",
+    "-preset", "medium",
+    "-crf", "17",
+    "-pix_fmt", "yuv420p",
+    "-c:a", "aac",
+    "-b:a", "192k",
+    mainClip,
+  ]);
 
   const finalVideo = join(outDir, "reel.mp4");
   const cover = join(outDir, "cover.jpg");
   await appendOutro(mainClip, finalVideo);
   await extractCover(finalVideo, cover, 1.5);
-  return { video: finalVideo, cover, mode: "news-reel", ttsProvider: tts.provider };
+  return { video: finalVideo, cover, mode: "news-reel", ttsProvider: tts.provider, clipsUsed: normClips.length };
 }
