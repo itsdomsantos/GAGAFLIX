@@ -28,9 +28,16 @@ import { instagramConfigured, postCarousel, postImage, postReel } from "./instag
 import { enrich, freshNews, newsKey, sameStory, sentences } from "./news.mjs";
 import { openBrowser, renderCards, thumbCandidates } from "./render.mjs";
 import { renderSiteReel } from "./site-reel.mjs";
-import { cleanEditorialTitle, renderNewsReel, renderPerformanceReel } from "./real-reel.mjs";
+import { cleanEditorialTitle, renderNewsReel, renderPerformanceReel, renderTop5Reel } from "./real-reel.mjs";
+import {
+  buildFallbackShortsPack,
+  generateNewsReelCopy,
+  generatePerformanceCopy,
+  generateTop5Copy,
+  loadInsights,
+} from "./copywriter.mjs";
 import { photosForStory } from "./photos.mjs";
-import { hostFile, loadState, saveState } from "./state.mjs";
+import { hostFile, loadState, saveShortsPack, saveState } from "./state.mjs";
 
 // promo rotation for the extra slot. Reels are NOT in it: the owner edits every promo reel
 // before it goes out, so the reel slot only renders one (see reelPost) and never publishes.
@@ -124,9 +131,10 @@ const imagesOf = ({ video, era }) => [...(video ? thumbCandidates(video) : []), 
 
 /* ---------------- publishing (approval-gated) ---------------- */
 
-async function ship({ kind, title, files, caption, video }) {
+async function ship({ kind, title, files, caption, video, shorts }) {
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, "caption.txt"), caption + "\n");
+  if (shorts) writeFileSync(join(outDir, "youtube-shorts.json"), JSON.stringify(shorts, null, 2) + "\n");
   console.log(`\n── ${slot} · ${kind} ──\n${caption}\n\nfiles:\n${[...(video ? [video] : []), ...files].map((f) => "  " + f).join("\n")}`);
   if (!live) {
     summary(`## 📸 Instagram · ${slot} · ${kind} · ${today}\n**Dry run** — nothing staged or published.\n\n\`\`\`\n${caption}\n\`\`\``);
@@ -169,6 +177,10 @@ async function ship({ kind, title, files, caption, video }) {
     .select("id")
     .single();
   if (error) throw new Error(`social_queue insert failed: ${error.message}`);
+
+  if (videoUrl && shorts) {
+    await saveShortsPack(db, row.id, shorts);
+  }
 
   console.log(`✓ staged to /admin/automation approval queue (${row.id})`);
   summary(
@@ -490,7 +502,7 @@ async function reelPost(data, state, browser) {
 
 /* ---------------- real-media reels ---------------- */
 
-async function liveReelPost(data, state, browser) {
+async function liveReelPost(data, state, browser, insights) {
   const candidates = data.videos
     .filter((v) => (v.type === "live" || v.type === "mv") && /youtu\.?be/.test(v.url || ""))
     .filter((v) => !state.posted[`live-reel:${v.id}`])
@@ -504,15 +516,34 @@ async function liveReelPost(data, state, browser) {
   let video = null;
   let era = null;
   let rendered = null;
+  let aiCopy = null;
   const maxTries = Math.min(5, list.length);
   for (let i = 0; i < maxTries; i++) {
     const candidate = list[(dayNumber + i) % list.length];
     const candidateEra = data.eras.find((e) => e.slug === candidate.era_slug) ?? null;
     console.log(`Trying performance clip (${i + 1}/${maxTries}): ${candidate.title}`);
-    rendered = await renderPerformanceReel({ video: candidate, era: candidateEra, outDir, browser });
+    const cleanCand = cleanEditorialTitle(candidate.title);
+    const fallbackCap = [
+      `${cleanCand} 🖤`,
+      "",
+      candidateEra ? `Relive ${theEra(candidateEra.name)} — full performance streaming free on GAGAFLIX · link in bio` : "Watch the full performance free on GAGAFLIX · link in bio",
+      "",
+      NOTE,
+      "",
+      hashtags("#GagaFlix", "#LadyGagaLive", candidateEra && tagOf(candidateEra.name)),
+    ].join("\n");
+    const copy = await generatePerformanceCopy({ video: candidate, era: candidateEra, insights, fallbackCaption: fallbackCap });
+    rendered = await renderPerformanceReel({
+      video: candidate,
+      era: candidateEra,
+      headline: copy?.headline ?? undefined,
+      outDir,
+      browser,
+    });
     if (rendered) {
       video = candidate;
       era = candidateEra;
+      aiCopy = copy;
       break;
     }
   }
@@ -522,8 +553,8 @@ async function liveReelPost(data, state, browser) {
     );
   }
 
-  const cleanTitle = video.title.replace(/^Lady Gaga\s*[-—–:]\s*/i, "").trim();
-  const caption = [
+  const cleanTitle = cleanEditorialTitle(video.title);
+  const fallbackCaption = [
     `${cleanTitle} 🖤`,
     "",
     era ? `Relive ${theEra(era.name)} — full performance streaming free on GAGAFLIX · link in bio` : "Watch the full performance free on GAGAFLIX · link in bio",
@@ -532,13 +563,16 @@ async function liveReelPost(data, state, browser) {
     "",
     hashtags("#GagaFlix", "#LadyGagaLive", era && tagOf(era.name)),
   ].join("\n");
+  const caption = aiCopy?.caption ?? fallbackCaption;
+  const shorts = aiCopy?.shorts ?? buildFallbackShortsPack({ title: cleanTitle, caption, eraName: era?.name, kind: "live-reel" });
 
   const id = await ship({
     kind: "live-reel",
-    title: cleanTitle,
+    title: aiCopy?.headline || cleanTitle,
     files: [rendered.cover],
     video: rendered.video,
     caption,
+    shorts,
   });
   return {
     id,
@@ -599,7 +633,7 @@ function selectContextualVideos(contextText, era, videos) {
   return picked;
 }
 
-async function newsReelPost(data, state, browser) {
+async function newsReelPost(data, state, browser, insights) {
   const stories = await freshNews(state, now);
   console.log(`${stories.length} fresh Gaga stories for news-reel`);
 
@@ -656,19 +690,7 @@ async function newsReelPost(data, state, browser) {
   const contextVideos = selectContextualVideos(`${story.title} ${story.summary ?? ""}`, match.era, data.videos);
   console.log(`Contextual B-roll picks (${contextVideos.length}): ${contextVideos.slice(0, 3).map((v) => v.title).join(" | ")}`);
 
-  const rendered = await renderNewsReel({
-    story,
-    era: match.era,
-    videos: contextVideos,
-    video: match.video,
-    outDir,
-    browser,
-  });
-  if (!rendered) {
-    throw new Error("Não foi possível gerar o News Reel em vídeo (sem footage nem imagem HD disponível).");
-  }
-
-  const caption = [
+  const fallbackCaption = [
     `${story.title} 📰`,
     ...(story.summary ? ["", story.summary] : []),
     "",
@@ -680,12 +702,32 @@ async function newsReelPost(data, state, browser) {
     hashtags("#GagaNews", "#GagaFlix", !match.untagged && match.era && tagOf(match.era.name)),
   ].join("\n");
 
+  const aiCopy = await generateNewsReelCopy({ story, era: match.era, insights, fallbackCaption });
+
+  const rendered = await renderNewsReel({
+    story,
+    era: match.era,
+    videos: contextVideos,
+    video: match.video,
+    headline: aiCopy?.headline ?? undefined,
+    voiceoverScript: aiCopy?.voiceoverScript ?? undefined,
+    outDir,
+    browser,
+  });
+  if (!rendered) {
+    throw new Error("Não foi possível gerar o News Reel em vídeo (sem footage nem imagem HD disponível).");
+  }
+
+  const caption = aiCopy?.caption ?? fallbackCaption;
+  const shorts = aiCopy?.shorts ?? buildFallbackShortsPack({ title: aiCopy?.headline || story.title, caption, eraName: match.era?.name, kind: "news-reel" });
+
   const id = await ship({
     kind: "news-reel",
-    title: story.title,
+    title: aiCopy?.headline || story.title,
     files: [rendered.cover],
     video: rendered.video,
     caption,
+    shorts,
   });
   return {
     id,
@@ -700,12 +742,122 @@ async function newsReelPost(data, state, browser) {
   };
 }
 
+const TOP5_THEMES = [
+  {
+    key: "top5-live-vocals",
+    title: "Top 5 Gaga Live Performances",
+    filter: (v) => v.type === "live",
+  },
+  {
+    key: "top5-music-videos",
+    title: "Top 5 Iconic Gaga Music Videos",
+    filter: (v) => v.type === "mv",
+  },
+  {
+    key: "top5-awards-shows",
+    title: "Top 5 Gaga Award Show Moments",
+    filter: (v) => v.type === "live" && /grammy|oscar|vma|super bowl|brit|ama|bafta/i.test(`${v.title} ${v.event ?? ""}`),
+  },
+  {
+    key: "top5-tour-highlights",
+    title: "Top 5 Gaga Tour Performances",
+    filter: (v) => v.type === "live" && /ball|tour|enigma|coachella|chromatica|mayhem|joanne/i.test(`${v.title} ${v.event ?? ""}`),
+  },
+];
+
+async function top5ReelPost(data, state, browser, insights) {
+  const themeIdx = (state.top5Index || 0) % TOP5_THEMES.length;
+  const theme = TOP5_THEMES[themeIdx];
+  const ytAll = data.videos.filter((v) => /youtu\.?be/.test(v.url || ""));
+  const matching = ytAll.filter(theme.filter);
+  const basePool = matching.length >= 5 ? matching : ytAll.filter((v) => v.type === "live" || v.type === "mv");
+
+  // Prefer newer HD/4K videos & distinct eras/titles for a rich countdown
+  const sorted = [...basePool].sort((a, b) => {
+    const featDiff = Number(Boolean(b.featured || b.is_hero)) - Number(Boolean(a.featured || a.is_hero));
+    if (featDiff) return featDiff;
+    return String(b.date ?? "").localeCompare(String(a.date ?? ""));
+  });
+
+  const picked = [];
+  const seen = new Set();
+  const offset = (dayNumber + themeIdx * 3) % Math.max(1, sorted.length);
+  for (let k = 0; k < sorted.length && picked.length < 7; k++) {
+    const v = sorted[(offset + k) % sorted.length];
+    const clean = cleanEditorialTitle(v.title);
+    const dedup = norm(clean).split(" ").slice(0, 3).join(" ");
+    if (!clean || seen.has(dedup)) continue;
+    seen.add(dedup);
+    const era = data.eras.find((e) => e.slug === v.era_slug) ?? null;
+    picked.push({
+      video: v,
+      cleanTitle: clean,
+      year: v.date?.slice(0, 4) || null,
+      eraName: era?.name || null,
+      accent: era?.accent || "#E04E20",
+    });
+  }
+
+  if (picked.length < 3) throw new Error("Catálogo sem vídeos suficientes no YouTube para gerar um Top 5 Reel.");
+
+  const topItems = picked.slice(0, 5);
+  const fallbackCaption = [
+    `${theme.title} 🔥`,
+    "",
+    ...topItems.map((it, i) => `#${topItems.length - i} ${it.cleanTitle}${it.year ? ` (${it.year})` : ""}`),
+    "",
+    "Do you agree with #1? Drop your ranking below 👇",
+    "Watch all 5 full performances free on GAGAFLIX · link in bio",
+    "",
+    NOTE,
+    "",
+    hashtags("#GagaFlix", "#Top5", "#LadyGagaLive"),
+  ].join("\n");
+
+  const aiCopy = await generateTop5Copy({
+    themeTitle: theme.title,
+    items: topItems,
+    insights,
+    fallbackCaption,
+  });
+
+  const rendered = await renderTop5Reel({
+    themeTitle: theme.title,
+    items: picked,
+    headline: aiCopy?.headline ?? theme.title,
+    voiceoverScript: aiCopy?.voiceoverScript ?? undefined,
+    accent: topItems[topItems.length - 1]?.accent || "#E04E20",
+    outDir,
+    browser,
+  });
+
+  const caption = aiCopy?.caption ?? fallbackCaption;
+  const shorts = aiCopy?.shorts ?? buildFallbackShortsPack({ title: aiCopy?.headline || theme.title, caption, eraName: null, kind: "top5-reel" });
+
+  const id = await ship({
+    kind: "top5-reel",
+    title: aiCopy?.headline || theme.title,
+    files: [rendered.cover],
+    video: rendered.video,
+    caption,
+    shorts,
+  });
+
+  return {
+    id,
+    mark: () => {
+      state.top5Index = (state.top5Index || 0) + 1;
+    },
+  };
+}
+
 /* ---------------- main ---------------- */
 
 const FORMATS = {
   news: newsPost,
   "news-reel": newsReelPost,
   "live-reel": liveReelPost,
+  "top5-reel": top5ReelPost,
   today: todayPost,
   new: newPost,
   vault: vaultPost,
@@ -720,7 +872,8 @@ async function main() {
     data.videos = data.videos.map((v, i) => (i < n ? { ...v, created_at: new Date(now - (i + 1) * 36e5).toISOString() } : v));
   }
   const state = await loadState(db);
-  console.log(`GAGAFLIX autopilot · ${today} · slot ${slot} · data: ${data.source} · ${live ? "LIVE" : "dry run"}`);
+  const insights = await loadInsights(db);
+  console.log(`GAGAFLIX autopilot · ${today} · slot ${slot} · data: ${data.source} · ${live ? "LIVE" : "dry run"} · insights: ${insights ? "yes" : "none"}`);
 
   if (slot === "extra" && live && !manualRun && state.lastExtra?.slice(0, 10) === today) {
     console.log("Today's extra post already went out — nothing to do.");
@@ -736,15 +889,15 @@ async function main() {
       if (!result) {
         // promo rotation; if one format has nothing to show, try the next
         for (let k = 0; k < PROMOS.length && !result; k++) {
-          result = await FORMATS[PROMOS[((state.promoIndex || 0) + k) % PROMOS.length]](data, state, browser);
+          result = await FORMATS[PROMOS[((state.promoIndex || 0) + k) % PROMOS.length]](data, state, browser, insights);
           if (result) state.promoIndex = (state.promoIndex || 0) + k; // advanced below once it went out
         }
         promoUsed = Boolean(result);
       }
     } else {
       const fn = FORMATS[slot];
-      if (!fn) throw new Error(`Unknown slot "${slot}" — use live-reel, news-reel, news, extra, today, new, vault, era or reel`);
-      result = await fn(data, state, browser);
+      if (!fn) throw new Error(`Unknown slot "${slot}" — use top5-reel, live-reel, news-reel, news, extra, today, new, vault, era or reel`);
+      result = await fn(data, state, browser, insights);
     }
   } finally {
     await browser.close();

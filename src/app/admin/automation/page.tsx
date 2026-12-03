@@ -17,11 +17,28 @@ interface QueueItem {
   created_at: string;
 }
 
+interface ShortsPack {
+  title: string;
+  description: string;
+  tags?: string[];
+}
+
+interface InsightsReport {
+  updatedAt: string;
+  ownerSummaryPt?: string;
+  summary?: string;
+  totals?: { posts: number; views: number; reach: number; saved: number; shares: number; likes: number; comments: number };
+  topPosts?: { id: string; mediaType: string; caption: string; reach: number; views: number; saved: number; shares: number; permalink?: string }[];
+  nextWeekIdeas?: string[];
+}
+
 const ACTIONS: { action: AutomationAction; label: string; hint: string; instagram: boolean }[] = [
-  { action: "news-reel", label: "🎙️ Gerar News Reel (Fila)", hint: "Cria um Reel 9:16 com voz ElevenLabs v3 + outro metálico GAGAFLIX e mete-o na Fila de Aprovação (~2 min).", instagram: false },
-  { action: "live-reel", label: "🎬 Gerar Performance Reel (Fila)", hint: "Cria um Reel 9:16 com atuação real da Lady Gaga (áudio original + outro GAGAFLIX; requer YT_COOKIES na cloud).", instagram: false },
+  { action: "news-reel", label: "🎙️ Gerar News Reel (Fila)", hint: "Cria um Reel 9:16 com Cérebro Gemini + voz ElevenLabs v3 + outro GAGAFLIX + YouTube Shorts Pack (~2 min).", instagram: false },
+  { action: "live-reel", label: "🎬 Gerar Performance Reel (Fila)", hint: "Cria um Reel 9:16 com atuação real da Lady Gaga (áudio original + overlay Chrome-Gothic + outro GAGAFLIX).", instagram: false },
+  { action: "top5-reel", label: "🏆 Gerar Top 5 Reel (Fila)", hint: "Countdown #5 → #1 com 5 clipes HD reais + narração Sarah + YouTube Shorts Pack pronto a copiar (~3 min).", instagram: false },
   { action: "news", label: "📰 Gerar News Card (Fila)", hint: "Cria um card full-bleed com a notícia mais recente da Lady Gaga e mete-o na Fila de Aprovação (~2 min).", instagram: false },
   { action: "extra", label: "✨ Gerar Extra / Aniversário (Fila)", hint: "Aniversário do dia, novos vídeos no catálogo ou destaque de Era — tudo vai para a Fila de Aprovação (~2 min).", instagram: false },
+  { action: "insights", label: "📊 Atualizar Métricas IG", hint: "Lê os últimos 25 posts do @gagaflixofficial, atualiza o resumo abaixo e alimenta o Cérebro Gemini (~30s).", instagram: false },
   { action: "catalog", label: "🔎 Find new videos now", hint: "Reads the YouTube channels right now. New videos land in the Inbox for you to approve (~1 min).", instagram: false },
   { action: "trailer", label: "🎞️ Make the YouTube trailer", hint: "Renders the 60 s 4K trailer from the live site (~30 min). Download it from the run's Artifacts — nothing is uploaded to YouTube.", instagram: false },
 ];
@@ -50,8 +67,21 @@ export default function AdminAutomation() {
   const [test, setTest] = useState(false);
   const [tick, setTick] = useState(0);
   const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [shortsPacks, setShortsPacks] = useState<Record<string, ShortsPack>>({});
+  const [insights, setInsights] = useState<InsightsReport | null>(null);
   const [captions, setCaptions] = useState<Record<string, string>>({});
   const [queueBusy, setQueueBusy] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  async function copyText(key: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(key);
+      setTimeout(() => setCopiedId((cur) => (cur === key ? null : cur)), 2000);
+    } catch {
+      setError("Não foi possível copiar para a área de transferência.");
+    }
+  }
 
   async function loadQueue() {
     const { data } = await getBrowserClient().auth.getSession();
@@ -59,9 +89,16 @@ export default function AdminAutomation() {
       headers: { authorization: `Bearer ${data.session?.access_token ?? ""}` },
       cache: "no-store",
     });
-    const json = (await res.json().catch(() => ({}))) as { ok?: boolean; items?: QueueItem[] };
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      items?: QueueItem[];
+      shortsPacks?: Record<string, ShortsPack>;
+      insights?: InsightsReport | null;
+    };
     if (json.ok && json.items) {
       setQueue(json.items);
+      setShortsPacks(json.shortsPacks ?? {});
+      setInsights(json.insights ?? null);
       setCaptions(Object.fromEntries(json.items.map((it) => [it.id, it.caption])));
     }
   }
@@ -219,6 +256,55 @@ export default function AdminAutomation() {
                     onChange={(e) => setCaptions((c) => ({ ...c, [item.id]: e.target.value }))}
                     className="w-full rounded-md border border-line bg-surface-2 p-2.5 text-xs leading-relaxed outline-none focus:border-accent"
                   />
+                  {item.media_type === "video" && (
+                    <div className="rounded-md border border-line/80 bg-surface-2/70 p-2.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-text">📺 YouTube Shorts Pack</span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {shortsPacks[item.id] && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => copyText(`${item.id}-title`, shortsPacks[item.id].title)}
+                                className="rounded border border-line px-2 py-0.5 text-[11px] hover:border-accent"
+                              >
+                                {copiedId === `${item.id}-title` ? "Copiado ✓" : "Copiar Título"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  copyText(
+                                    `${item.id}-desc`,
+                                    [
+                                      shortsPacks[item.id].description,
+                                      shortsPacks[item.id].tags?.length ? `\nTags: ${shortsPacks[item.id].tags!.join(", ")}` : "",
+                                    ]
+                                      .filter(Boolean)
+                                      .join("\n"),
+                                  )
+                                }
+                                className="rounded border border-line px-2 py-0.5 text-[11px] hover:border-accent"
+                              >
+                                {copiedId === `${item.id}-desc` ? "Copiado ✓" : "Copiar Descrição + Tags"}
+                              </button>
+                            </>
+                          )}
+                          <a
+                            href={item.media_url}
+                            download={`${item.kind}-${item.id.slice(0, 6)}.mp4`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rounded border border-accent/60 px-2 py-0.5 text-[11px] text-accent hover:bg-accent/10"
+                          >
+                            ⬇️ MP4
+                          </a>
+                        </div>
+                      </div>
+                      {shortsPacks[item.id] && (
+                        <p className="mt-1.5 truncate text-[11px] text-muted">{shortsPacks[item.id].title}</p>
+                      )}
+                    </div>
+                  )}
                   {item.error && <p className="text-xs text-accent">{item.error}</p>}
                   <div className="flex gap-2">
                     <button
@@ -245,6 +331,48 @@ export default function AdminAutomation() {
           </div>
         )}
       </section>
+
+      {insights && (
+        <section className="mt-8 rounded-lg border border-line bg-surface p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold">📊 Métricas Semanais (@gagaflixofficial)</h2>
+            <span className="text-xs text-muted">Atualizado {ago(insights.updatedAt)}</span>
+          </div>
+          <p className="mt-2 text-sm leading-relaxed text-text/90">
+            {insights.ownerSummaryPt || insights.summary}
+          </p>
+          {insights.totals && (
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-md border border-line bg-surface-2 p-3">
+                <div className="text-[11px] uppercase tracking-wider text-muted">Alcance</div>
+                <div className="mt-1 text-xl font-bold">{insights.totals.reach.toLocaleString()}</div>
+              </div>
+              <div className="rounded-md border border-line bg-surface-2 p-3">
+                <div className="text-[11px] uppercase tracking-wider text-muted">Views</div>
+                <div className="mt-1 text-xl font-bold">{insights.totals.views.toLocaleString()}</div>
+              </div>
+              <div className="rounded-md border border-line bg-surface-2 p-3">
+                <div className="text-[11px] uppercase tracking-wider text-muted">Saves</div>
+                <div className="mt-1 text-xl font-bold text-accent">{insights.totals.saved.toLocaleString()}</div>
+              </div>
+              <div className="rounded-md border border-line bg-surface-2 p-3">
+                <div className="text-[11px] uppercase tracking-wider text-muted">Shares</div>
+                <div className="mt-1 text-xl font-bold text-accent">{insights.totals.shares.toLocaleString()}</div>
+              </div>
+            </div>
+          )}
+          {insights.nextWeekIdeas && insights.nextWeekIdeas.length > 0 && (
+            <div className="mt-4">
+              <div className="text-xs font-semibold uppercase tracking-wider text-muted">Ideias Gemini para esta semana</div>
+              <ul className="mt-1.5 list-disc space-y-1 pl-5 text-xs text-text/90">
+                {insights.nextWeekIdeas.map((idea, i) => (
+                  <li key={i}>{idea}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
         {ACTIONS.map((a) => (

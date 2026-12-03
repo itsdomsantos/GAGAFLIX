@@ -447,7 +447,7 @@ export function cleanEditorialTitle(raw) {
  * 1. LIVE PERFORMANCE REEL (original live audio, NO voiceover).
  * Uses the exact Chrome-Gothic template.html transparent PNG overlay + dedicated grid-safe cover.
  */
-export async function renderPerformanceReel({ video, era, outDir, browser }) {
+export async function renderPerformanceReel({ video, era, headline, outDir, browser }) {
   mkdirSync(outDir, { recursive: true });
   const rawPath = join(outDir, "source.mp4");
   const downloaded = await downloadYoutubeClip(video.url, rawPath);
@@ -458,7 +458,7 @@ export async function renderPerformanceReel({ video, era, outDir, browser }) {
   const startSec = totalDur > 60 ? Math.min(Math.round(totalDur * 0.35), totalDur - clipDur - 5) : Math.min(10, Math.max(0, totalDur - clipDur));
 
   const crop = await detectCropFilter(downloaded, startSec);
-  const cleanTitle = cleanEditorialTitle(video.title);
+  const cleanTitle = headline || cleanEditorialTitle(video.title);
   const accent = era?.accent || "#E04E20";
   const metaRight = [era?.name ? `${era.name} era` : null, video.date?.slice(0, 4)].filter(Boolean).join(" · ");
 
@@ -548,16 +548,18 @@ export async function renderPerformanceReel({ video, era, outDir, browser }) {
  *    Chrome-Gothic template.html transparent overlay + clean white synced subtitles +
  *    dedicated grid-safe cover + metallic GAGAFLIX outro).
  */
-export async function renderNewsReel({ story, era, videos = [], video, outDir, browser }) {
+export async function renderNewsReel({ story, era, videos = [], video, headline, voiceoverScript, outDir, browser }) {
   mkdirSync(outDir, { recursive: true });
-  const cleanTitle = cleanEditorialTitle(story.title);
-  const script = [
-    `[excited] ${cleanTitle}.`,
-    story.summary ? `[curious] ${story.summary.replace(/\s+/g, " ").trim()}` : "",
-    "[warmly] Watch every Lady Gaga era and performance free on Gagaflix... link in bio.",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const cleanTitle = headline || cleanEditorialTitle(story.title);
+  const script =
+    voiceoverScript ||
+    [
+      `[excited] ${cleanTitle}.`,
+      story.summary ? `[curious] ${story.summary.replace(/\s+/g, " ").trim()}` : "",
+      "[warmly] Watch every Lady Gaga era and performance free on Gagaflix... link in bio.",
+    ]
+      .filter(Boolean)
+      .join(" ");
 
   const voPath = join(outDir, "voiceover.mp3");
   const tts = await synthesizeVoiceover(script, voPath);
@@ -722,4 +724,176 @@ export async function renderNewsReel({ story, era, videos = [], video, outDir, b
   const finalVideo = join(outDir, "reel.mp4");
   await appendOutro(mainClip, finalVideo);
   return { video: finalVideo, cover, mode: "news-reel", ttsProvider: tts.provider, clipsUsed: normClips.length };
+}
+
+/**
+ * 3. TOP 5 COUNTDOWN REEL (#5 -> #1 real HD Lady Gaga clips + ElevenLabs v3 voiceover +
+ *    per-clip rank indicator + Chrome-Gothic overlay + synced subtitles + metallic outro).
+ */
+export async function renderTop5Reel({ themeTitle, items = [], headline, voiceoverScript, accent = "#E04E20", outDir, browser }) {
+  mkdirSync(outDir, { recursive: true });
+  const cleanTheme = headline || themeTitle || "Top 5 Lady Gaga Moments";
+  const downloadedClips = [];
+
+  for (const item of items) {
+    if (downloadedClips.length >= 5) break;
+    if (!item?.video?.url) continue;
+    const rawPath = join(outDir, `top-${downloadedClips.length + 1}.mp4`);
+    console.log(`Downloading Top 5 clip (${downloadedClips.length + 1}/5): ${item.cleanTitle}`);
+    const file = await downloadYoutubeClip(item.video.url, rawPath);
+    if (file) downloadedClips.push({ ...item, file });
+  }
+
+  if (downloadedClips.length < 3) {
+    throw new Error("Não foi possível descarregar clipes suficientes do YouTube para o Top 5 Reel.");
+  }
+
+  const count = downloadedClips.length;
+  const fallbackScript = [
+    `[excited] ${cleanTheme}.`,
+    ...downloadedClips.map((c, idx) => `Number ${count - idx}: ${c.cleanTitle}.`),
+    "[curious] Do you agree with number one? [warmly] Watch them all free on Gagaflix... link in bio.",
+  ].join(" ");
+  const script = voiceoverScript || fallbackScript;
+
+  const voPath = join(outDir, "voiceover.mp3");
+  const tts = await synthesizeVoiceover(script, voPath);
+  const voDur = Math.max(15, (await probeDuration(voPath)) + 0.8);
+  const totalClipDur = Math.min(38, voDur);
+
+  const fadeDur = 0.35;
+  const segDur = (totalClipDur + fadeDur * (count - 1)) / count;
+  const font = ffFontPath();
+  const acc = hexToFfmpeg(accent);
+  const normClips = [];
+
+  for (let i = 0; i < count; i++) {
+    const entry = downloadedClips[i];
+    const rankNum = count - i; // counts down #5 -> #1
+    const dur = await probeDuration(entry.file);
+    const startSec = dur > segDur + 25 ? Math.min(Math.round(dur * 0.38), dur - segDur - 5) : Math.max(0, Math.min(8, dur - segDur));
+    const crop = await detectCropFilter(entry.file, startSec);
+    const outSeg = join(outDir, `rank-${rankNum}.mp4`);
+    const labelText = escDrawtext(`#${rankNum}  ${entry.cleanTitle.slice(0, 34).toUpperCase()}`);
+
+    const vf = [
+      ...(crop ? [crop] : []),
+      "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos",
+      "crop=1080:1920",
+      "fps=30",
+      "setsar=1",
+      // Crisp countdown badge strictly inside IG 3:4 safe zone (below top headline, above captions)
+      `drawtext=fontfile='${font}':text='${labelText}':fontcolor=white:fontsize=34:x=(w-text_w)/2:y=560:box=1:boxcolor=black@0.72:boxborderw=14:borderw=2:bordercolor=${acc}@0.95`,
+      "format=yuv420p",
+    ].join(",");
+
+    await runFfmpeg([
+      "-ss", String(startSec),
+      "-t", segDur.toFixed(2),
+      "-i", entry.file,
+      "-vf", vf,
+      "-af", "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo",
+      "-c:v", "libx264",
+      "-preset", "fast",
+      "-crf", "17",
+      "-c:a", "aac",
+      "-b:a", "192k",
+      outSeg,
+    ]);
+    normClips.push(outSeg);
+  }
+
+  const stitched = join(outDir, "stitched.mp4");
+  const inputs = normClips.flatMap((c) => ["-i", c]);
+  let vChain = "";
+  let aChain = "";
+  let curV = "0:v";
+  let curA = "0:a";
+  for (let i = 1; i < normClips.length; i++) {
+    const offset = (segDur * i - fadeDur * i).toFixed(2);
+    const nextV = i === normClips.length - 1 ? "vout" : `v${i}`;
+    const nextA = i === normClips.length - 1 ? "aout" : `a${i}`;
+    vChain += `[${curV}][${i}:v]xfade=transition=fade:duration=${fadeDur}:offset=${offset}[${nextV}];`;
+    aChain += `[${curA}][${i}:a]acrossfade=d=${fadeDur}[${nextA}];`;
+    curV = nextV;
+    curA = nextA;
+  }
+  await runFfmpeg([
+    ...inputs,
+    "-filter_complex",
+    (vChain + aChain).replace(/;$/, ""),
+    "-map", "[vout]",
+    "-map", "[aout]",
+    "-c:v", "libx264",
+    "-preset", "fast",
+    "-crf", "17",
+    "-pix_fmt", "yuv420p",
+    "-c:a", "aac",
+    "-b:a", "192k",
+    stitched,
+  ]);
+
+  const overlayPng = join(outDir, "overlay.png");
+  await renderReelGraphic(
+    "reel-overlay",
+    {
+      accent,
+      pill: `Top ${count} countdown`,
+      metaRight: "Gagaflix Originals",
+      title: cleanTheme,
+      footRight: "Watch on gagaflix.com",
+    },
+    overlayPng,
+    browser,
+  );
+
+  const assPath = writeVoiceoverAss(script, totalClipDur, join(outDir, "captions.ass"));
+  const fontsDir = ffEscapePath(join(HERE, "assets"));
+  const assFilter = `ass='${ffEscapePath(assPath)}':fontsdir='${fontsDir}'`;
+
+  const mainClip = join(outDir, "main.mp4");
+  await runFfmpeg([
+    "-i", stitched,
+    "-i", overlayPng,
+    "-i", voPath,
+    "-filter_complex",
+    `[0:v][1:v]overlay=0:0:format=auto,${assFilter},fade=t=out:st=${Math.max(1, totalClipDur - 0.4).toFixed(2)}:d=0.4,format=yuv420p[v];` +
+      "[0:a]volume=0.14,aresample=48000[bg];" +
+      "[2:a]loudnorm=I=-11:TP=-1.0:LRA=7,aresample=48000[vo];" +
+      "[bg][vo]amix=inputs=2:duration=longest:dropout_transition=2,afade=t=out:st=" +
+      Math.max(1, totalClipDur - 0.4).toFixed(2) +
+      ":d=0.4[a]",
+    "-map", "[v]",
+    "-map", "[a]",
+    "-t", totalClipDur.toFixed(2),
+    "-c:v", "libx264",
+    "-preset", "medium",
+    "-crf", "17",
+    "-c:a", "aac",
+    "-b:a", "192k",
+    mainClip,
+  ]);
+
+  const rawFrame = join(outDir, "cover-raw.jpg");
+  await extractCover(normClips[normClips.length - 1], rawFrame, 1.5);
+  const cover = join(outDir, "cover.jpg");
+  await renderReelGraphic(
+    "reel-cover",
+    {
+      image: rawFrame,
+      accent,
+      pill: `Top ${count}`,
+      metaRight: "Gagaflix Originals",
+      kicker: "Countdown",
+      title: cleanTheme,
+      sub: "Do you agree with #1? · gagaflix.com",
+      footRight: "Watch on gagaflix.com",
+    },
+    cover,
+    browser,
+  );
+
+  const finalVideo = join(outDir, "reel.mp4");
+  await appendOutro(mainClip, finalVideo);
+  return { video: finalVideo, cover, mode: "top5-reel", ttsProvider: tts.provider, clipsUsed: normClips.length };
 }

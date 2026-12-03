@@ -42,3 +42,18 @@ export async function hostFile(db, path, folder) {
   if (error) throw new Error(`Storage upload failed (${name}): ${error.message} — did you run supabase/automation.sql?`);
   return db.storage.from("social").getPublicUrl(name).data.publicUrl;
 }
+
+const SHORTS_KEY = "youtube_shorts_packs";
+
+/** Store ready-to-copy YouTube Shorts Title/Description/Tags keyed by social_queue row id. */
+export async function saveShortsPack(db, queueId, shorts) {
+  if (!db || !queueId || !shorts) return;
+  try {
+    const { data } = await db.from("site_settings").select("value").eq("key", SHORTS_KEY).maybeSingle();
+    const prev = data?.value && typeof data.value === "object" ? data.value : {};
+    const entries = Object.entries({ ...prev, [queueId]: { ...shorts, createdAt: new Date().toISOString() } }).slice(-50);
+    await db.from("site_settings").upsert({ key: SHORTS_KEY, value: Object.fromEntries(entries) });
+  } catch (err) {
+    console.warn(`⚠ Could not save YouTube Shorts pack: ${err.message}`);
+  }
+}

@@ -20,7 +20,7 @@ on:
       slot:
         description: "What to generate into the /admin/automation approval queue"
         type: choice
-        options: [news-reel, live-reel, news, extra, today, new, vault, era, reel]
+        options: [news-reel, live-reel, top5-reel, news, extra, today, new, vault, era, reel]
         default: news-reel
       dry_run:
         description: "Test run: render only (do not stage to /admin queue)"
@@ -70,6 +70,8 @@ jobs:
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
           ELEVENLABS_MODEL_ID: ${{ vars.ELEVENLABS_MODEL_ID || 'eleven_v3' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
           YT_COOKIES: ${{ secrets.YT_COOKIES }}
       - uses: actions/upload-artifact@v4
         if: always()

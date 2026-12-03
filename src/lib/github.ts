@@ -11,9 +11,11 @@ export const AUTOMATIONS = {
   catalog: { workflow: "catalog-robot.yml", label: "Find new videos" },
   "live-reel": { workflow: "instagram-autopilot.yml", label: "Instagram · live reel", slot: "live-reel" },
   "news-reel": { workflow: "instagram-autopilot.yml", label: "Instagram · news reel", slot: "news-reel" },
+  "top5-reel": { workflow: "instagram-autopilot.yml", label: "Instagram · top 5 reel", slot: "top5-reel" },
   news: { workflow: "instagram-autopilot.yml", label: "Instagram · news", slot: "news" },
   extra: { workflow: "instagram-autopilot.yml", label: "Instagram · extra", slot: "extra" },
   reel: { workflow: "instagram-autopilot.yml", label: "Instagram · site reel", slot: "reel" },
+  insights: { workflow: "instagram-insights.yml", label: "Instagram · weekly insights" },
   trailer: { workflow: "trailer.yml", label: "YouTube trailer" },
 } as const;
 
@@ -72,7 +74,7 @@ export interface RunSummary {
 
 /** The latest runs of the two automation workflows, newest first. */
 export async function recentRuns(): Promise<RunSummary[]> {
-  const files = ["catalog-robot.yml", "instagram-autopilot.yml", "instagram-publish.yml", "trailer.yml"];
+  const files = ["catalog-robot.yml", "instagram-autopilot.yml", "instagram-publish.yml", "instagram-insights.yml", "trailer.yml"];
   const lists = await Promise.all(
     files.map(async (f) => {
       const res = await fetch(`${API}/workflows/${f}/runs?per_page=8`, { headers: headers(), cache: "no-store" });

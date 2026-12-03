@@ -92,13 +92,18 @@ async function publishDirectToInstagram(item: { media_url: string; media_type: s
 export async function GET(request: Request) {
   const supabase = await requireAdmin(request);
   if (!supabase) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
-  const { data, error } = await supabase
-    .from("social_queue")
-    .select("*")
-    .order("created_at", { ascending: false })
-    .limit(50);
-  if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-  return NextResponse.json({ ok: true, items: data ?? [] });
+  const [queueRes, settingsRes] = await Promise.all([
+    supabase.from("social_queue").select("*").order("created_at", { ascending: false }).limit(50),
+    supabase.from("site_settings").select("key,value").in("key", ["youtube_shorts_packs", "instagram_insights"]),
+  ]);
+  if (queueRes.error) return NextResponse.json({ ok: false, error: queueRes.error.message }, { status: 500 });
+  const settingsMap = Object.fromEntries((settingsRes.data ?? []).map((r) => [r.key, r.value]));
+  return NextResponse.json({
+    ok: true,
+    items: queueRes.data ?? [],
+    shortsPacks: settingsMap.youtube_shorts_packs ?? {},
+    insights: settingsMap.instagram_insights ?? null,
+  });
 }
 
 export async function POST(request: Request) {

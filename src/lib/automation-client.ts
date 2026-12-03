@@ -1,6 +1,6 @@
 import { getBrowserClient } from "./supabase";
 
-export type AutomationAction = "catalog" | "live-reel" | "news-reel" | "news" | "extra" | "reel" | "trailer";
+export type AutomationAction = "catalog" | "live-reel" | "news-reel" | "top5-reel" | "news" | "extra" | "reel" | "insights" | "trailer";
 
 /** Calls /api/admin/automation with the admin's session token. */
 export async function automationApi(method: "GET" | "POST", body?: { action: AutomationAction; test: boolean }) {

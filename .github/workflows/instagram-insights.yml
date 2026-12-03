@@ -1,0 +1,38 @@
+name: Instagram insights
+
+# Weekly feedback loop (Sunday 09:00 UTC + manual trigger from /admin/automation).
+# Pulls recent @gagaflixofficial metrics from Meta Graph API, distills winning hooks
+# with Gemini 2.5 Flash, and saves them to Supabase so next week's Reels & posts
+# automatically optimize for reach, saves, and shares.
+on:
+  schedule:
+    - cron: "0 9 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: instagram-insights
+  cancel-in-progress: false
+
+jobs:
+  insights:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Sync Instagram Insights to Supabase
+        run: node --no-warnings automation/social/insights.mjs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+          INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
