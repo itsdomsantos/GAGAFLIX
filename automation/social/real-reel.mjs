@@ -132,31 +132,52 @@ export async function synthesizeVoiceover(text, outAudioPath) {
 
 /**
  * Download highest-quality (4K/1080p) MP4 from YouTube using yt-dlp.
- * Returns file path or null if blocked/unavailable.
+ * Tries multiple YouTube player clients (and optional YT_COOKIES secret) so
+ * cloud runners succeed reliably. Returns file path or null if blocked.
  */
 async function downloadYoutubeClip(url, outFile) {
   if (!url) return null;
   const fmt =
     "bv*[height>=1080][height<=2160][ext=mp4]+ba[ext=m4a]/bv*[height>=720][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b";
-  const args = [
-    "--no-playlist",
-    "--no-warnings",
-    "-f", fmt,
-    "--merge-output-format", "mp4",
-    "-o", outFile,
-    url,
-  ];
-  // Optional cookies file if user ever adds YT_COOKIES secret
-  if (process.env.YT_COOKIES_PATH && existsSync(process.env.YT_COOKIES_PATH)) {
-    args.unshift("--cookies", process.env.YT_COOKIES_PATH);
+
+  let cookiesFile = process.env.YT_COOKIES_PATH || "";
+  if (!cookiesFile && process.env.YT_COOKIES?.trim()) {
+    cookiesFile = join(dirname(outFile), ".yt-cookies.txt");
+    writeFileSync(cookiesFile, process.env.YT_COOKIES.trim() + "\n", { mode: 0o600 });
   }
-  try {
-    await exec("yt-dlp", args, { maxBuffer: 20 * 1024 * 1024, timeout: 180_000 });
-    return existsSync(outFile) ? outFile : null;
-  } catch (err) {
-    console.warn(`⚠ yt-dlp failed for ${url}: ${err.message.slice(0, 160)}`);
-    return null;
+
+  const clientAttempts = cookiesFile
+    ? ["default", "web", "tv_embedded"]
+    : ["android_vr", "tv_embedded", "ios", "mweb", "web"];
+
+  for (const client of clientAttempts) {
+    const args = [
+      "--no-playlist",
+      "--no-warnings",
+      "--js-runtimes", "node",
+      "-f", fmt,
+      "--merge-output-format", "mp4",
+      "-o", outFile,
+    ];
+    if (client !== "default") {
+      args.push("--extractor-args", `youtube:player_client=${client}`);
+    }
+    if (cookiesFile && existsSync(cookiesFile)) {
+      args.unshift("--cookies", cookiesFile);
+    }
+    args.push(url);
+
+    try {
+      await exec("yt-dlp", args, { maxBuffer: 20 * 1024 * 1024, timeout: 180_000 });
+      if (existsSync(outFile)) {
+        console.log(`✓ yt-dlp downloaded via client=${client}`);
+        return outFile;
+      }
+    } catch (err) {
+      console.warn(`⚠ yt-dlp (${client}) failed for ${url}: ${err.message.slice(0, 140)}`);
+    }
   }
+  return null;
 }
 
 /**

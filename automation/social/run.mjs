@@ -47,6 +47,7 @@ const now = opt("--today") ? new Date(`${today}T17:00:00Z`) : new Date();
 const year = Number(today.slice(0, 4));
 const db = adminClient();
 const autoPublish = flag("--auto-publish");
+const manualRun = flag("--manual") || process.env.GITHUB_EVENT_NAME === "workflow_dispatch";
 const live = !flag("--dry-run") && Boolean(db);
 const outDir = join(ROOT, "out/social", `${today}-${slot}-${now.getUTCHours()}h`);
 
@@ -494,15 +495,28 @@ async function liveReelPost(data, state) {
     .filter((v) => !state.posted[`live-reel:${v.id}`]);
   const pool = candidates.filter((v) => v.type === "live");
   const list = pool.length ? pool : candidates;
-  if (!list.length) return null;
+  if (!list.length) throw new Error("No unposted YouTube performance videos left in catalog.");
 
-  // Pick a fresh video deterministically per day, preferring newer/popular entries
-  const video = list[dayNumber % list.length];
-  const era = data.eras.find((e) => e.slug === video.era_slug) ?? null;
-  const rendered = await renderPerformanceReel({ video, era, outDir });
-  if (!rendered) {
-    console.warn("Could not render live performance reel (YouTube download unavailable).");
-    return null;
+  // Try up to 5 videos in case one is region-locked or age-restricted on cloud IP
+  let video = null;
+  let era = null;
+  let rendered = null;
+  const maxTries = Math.min(5, list.length);
+  for (let i = 0; i < maxTries; i++) {
+    const candidate = list[(dayNumber + i) % list.length];
+    const candidateEra = data.eras.find((e) => e.slug === candidate.era_slug) ?? null;
+    console.log(`Trying performance clip (${i + 1}/${maxTries}): ${candidate.title}`);
+    rendered = await renderPerformanceReel({ video: candidate, era: candidateEra, outDir });
+    if (rendered) {
+      video = candidate;
+      era = candidateEra;
+      break;
+    }
+  }
+  if (!rendered || !video) {
+    throw new Error(
+      "YouTube bloqueou o download de vídeo neste servidor cloud. Adiciona o secret YT_COOKIES no GitHub para desbloquear Performance Reels 4K.",
+    );
   }
 
   const cleanTitle = video.title.replace(/^Lady Gaga\s*[-—–:]\s*/i, "").trim();
@@ -551,8 +565,7 @@ async function newsReelPost(data, state, browser) {
     outDir,
   });
   if (!rendered) {
-    console.warn("News reel render fell back to static news card.");
-    return newsPost(data, state, browser);
+    throw new Error("Não foi possível gerar o News Reel em vídeo (sem footage nem imagem HD disponível).");
   }
 
   const caption = [
@@ -607,7 +620,7 @@ async function main() {
   const state = await loadState(db);
   console.log(`GAGAFLIX autopilot · ${today} · slot ${slot} · data: ${data.source} · ${live ? "LIVE" : "dry run"}`);
 
-  if (slot === "extra" && live && state.lastExtra?.slice(0, 10) === today) {
+  if (slot === "extra" && live && !manualRun && state.lastExtra?.slice(0, 10) === today) {
     console.log("Today's extra post already went out — nothing to do.");
     return;
   }
@@ -630,10 +643,6 @@ async function main() {
       const fn = FORMATS[slot];
       if (!fn) throw new Error(`Unknown slot "${slot}" — use live-reel, news-reel, news, extra, today, new, vault, era or reel`);
       result = await fn(data, state, browser);
-      if (!result && slot === "live-reel") {
-        console.log("Falling back from live-reel to extra slot.");
-        result = (await todayPost(data, state, browser)) ?? (await newPost(data, state, browser)) ?? (await vaultPost(data, state, browser));
-      }
     }
   } finally {
     await browser.close();
@@ -648,7 +657,7 @@ async function main() {
     result.mark();
     state.recentPhotos = [...(state.recentPhotos ?? []), ...pickedNow].slice(-40);
     if (promoUsed) state.promoIndex = (state.promoIndex || 0) + 1;
-    if (slot === "extra") state.lastExtra = now.toISOString();
+    if (slot === "extra" && !manualRun) state.lastExtra = now.toISOString();
     await saveState(db, state);
   }
 }

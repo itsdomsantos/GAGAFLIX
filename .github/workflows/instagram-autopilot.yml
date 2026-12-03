@@ -61,7 +61,7 @@ jobs:
             *)             echo "slot=news" >> "$GITHUB_OUTPUT" ;;
           esac
       - name: Generate and stage to /admin/automation
-        run: node --no-warnings automation/social/run.mjs --slot "${{ steps.slot.outputs.slot }}" ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: node --no-warnings automation/social/run.mjs --slot "${{ steps.slot.outputs.slot }}" ${{ inputs.dry_run && '--dry-run' || '' }} ${{ github.event_name == 'workflow_dispatch' && '--manual' || '' }}
         env:
           SITE_URL: ${{ vars.SITE_URL || 'https://gagaflix.com' }}
           NEWS_ARTICLE_IMAGES: ${{ vars.NEWS_ARTICLE_IMAGES }}
@@ -70,6 +70,7 @@ jobs:
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
           ELEVENLABS_MODEL_ID: ${{ vars.ELEVENLABS_MODEL_ID || 'eleven_turbo_v2_5' }}
+          YT_COOKIES: ${{ secrets.YT_COOKIES }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
