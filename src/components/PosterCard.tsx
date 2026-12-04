@@ -82,7 +82,7 @@ export default function PosterCard({ item }: { item: PosterItem }) {
     </>
   );
 
-  const cls = "group w-36 shrink-0 sm:w-44";
+  const cls = "group block w-36 shrink-0 sm:w-44";
 
   if (!item.href) return <div className={cls}>{inner}</div>;
 
