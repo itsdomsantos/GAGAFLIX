@@ -48,7 +48,10 @@ function formatInsightsContext(insights) {
   if (Array.isArray(insights.winningHooks) && insights.winningHooks.length) {
     lines.push(`Patterns that drove saves & shares: ${insights.winningHooks.join("; ")}`);
   }
-  return lines.length ? `\nPERFORMANCE MEMORY (adapt your hooks to replicate these wins):\n${lines.join("\n")}\n` : "";
+  if (Array.isArray(insights.globalTrends) && insights.globalTrends.length) {
+    lines.push(`Trending globally about Lady Gaga this week: ${insights.globalTrends.join(" | ")}`);
+  }
+  return lines.length ? `\nPERFORMANCE & TREND MEMORY (adapt your hooks to replicate these wins and tie into current buzz when relevant):\n${lines.join("\n")}\n` : "";
 }
 
 async function callGeminiJson(prompt) {

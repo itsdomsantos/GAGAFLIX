@@ -12,6 +12,7 @@ interface QueueItem {
   caption: string;
   media_url: string;
   media_type: string;
+  source_url?: string | null;
   status: "pending" | "approved" | "published" | "rejected";
   error?: string | null;
   created_at: string;
@@ -30,6 +31,8 @@ interface InsightsReport {
   totals?: { posts: number; views: number; reach: number; saved: number; shares: number; likes: number; comments: number };
   topPosts?: { id: string; mediaType: string; caption: string; reach: number; views: number; saved: number; shares: number; permalink?: string }[];
   nextWeekIdeas?: string[];
+  globalTrendsSummaryPt?: string | null;
+  globalTrends?: string[];
 }
 
 const ACTIONS: { action: AutomationAction; label: string; hint: string; instagram: boolean }[] = [
@@ -289,6 +292,17 @@ export default function AdminAutomation() {
                               </button>
                             </>
                           )}
+                          {item.source_url && (
+                            <a
+                              href={item.source_url}
+                              download={`${item.kind}-${item.id.slice(0, 6)}-cover.jpg`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="rounded border border-line px-2 py-0.5 text-[11px] hover:border-accent"
+                            >
+                              🖼️ Capa
+                            </a>
+                          )}
                           <a
                             href={item.media_url}
                             download={`${item.kind}-${item.id.slice(0, 6)}.mp4`}
@@ -300,9 +314,19 @@ export default function AdminAutomation() {
                           </a>
                         </div>
                       </div>
-                      {shortsPacks[item.id] && (
-                        <p className="mt-1.5 truncate text-[11px] text-muted">{shortsPacks[item.id].title}</p>
-                      )}
+                      <div className="mt-2 flex items-center gap-2.5">
+                        {item.source_url && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={item.source_url}
+                            alt={`Capa ${item.title}`}
+                            className="h-14 w-10 shrink-0 rounded border border-line object-cover"
+                          />
+                        )}
+                        {shortsPacks[item.id] && (
+                          <p className="line-clamp-2 text-[11px] text-muted">{shortsPacks[item.id].title}</p>
+                        )}
+                      </div>
                     </div>
                   )}
                   {item.error && <p className="text-xs text-accent">{item.error}</p>}
@@ -359,6 +383,23 @@ export default function AdminAutomation() {
                 <div className="text-[11px] uppercase tracking-wider text-muted">Shares</div>
                 <div className="mt-1 text-xl font-bold text-accent">{insights.totals.shares.toLocaleString()}</div>
               </div>
+            </div>
+          )}
+          {(insights.globalTrendsSummaryPt || (insights.globalTrends && insights.globalTrends.length > 0)) && (
+            <div className="mt-4 rounded-md border border-line bg-surface-2/70 p-3">
+              <div className="text-xs font-semibold uppercase tracking-wider text-accent">🌍 Em Alta sobre a Lady Gaga esta semana</div>
+              {insights.globalTrendsSummaryPt && (
+                <p className="mt-1 text-xs leading-relaxed text-text/90">{insights.globalTrendsSummaryPt}</p>
+              )}
+              {insights.globalTrends && insights.globalTrends.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {insights.globalTrends.map((t, i) => (
+                    <span key={i} className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-[11px] text-muted">
+                      {t}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           )}
           {insights.nextWeekIdeas && insights.nextWeekIdeas.length > 0 && (
