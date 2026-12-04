@@ -37,10 +37,12 @@ html {
 }
 
 body {
-  background: var(--bg);
+  background-color: var(--bg);
   background-image:
-    radial-gradient(ellipse 80% 420px at 50% -120px, color-mix(in srgb, var(--era) 18%, transparent), transparent 72%),
-    radial-gradient(ellipse 60% 340px at 85% 15%, color-mix(in srgb, var(--era) 9%, transparent), transparent 70%);
+    radial-gradient(ellipse 90% 520px at 50% -100px, color-mix(in srgb, var(--era) 16%, transparent), transparent 72%),
+    radial-gradient(ellipse 70% 420px at 85% 20%, color-mix(in srgb, var(--era) 8%, transparent), transparent 72%);
+  background-repeat: no-repeat;
+  background-attachment: fixed;
   color: var(--text);
   font-family: var(--font-archivo), system-ui, sans-serif;
 }
