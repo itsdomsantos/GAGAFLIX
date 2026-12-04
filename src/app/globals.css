@@ -38,8 +38,21 @@ html {
 
 body {
   background: var(--bg);
+  background-image:
+    radial-gradient(ellipse 80% 420px at 50% -120px, color-mix(in srgb, var(--era) 18%, transparent), transparent 72%),
+    radial-gradient(ellipse 60% 340px at 85% 15%, color-mix(in srgb, var(--era) 9%, transparent), transparent 70%);
   color: var(--text);
   font-family: var(--font-archivo), system-ui, sans-serif;
+}
+
+/* Netflix-style giant hollow Chrome-Gothic Top 10 numerals */
+.top10-num {
+  color: transparent;
+  -webkit-text-stroke: 2.5px rgba(237, 237, 240, 0.52);
+  text-shadow: 0 8px 26px rgba(0, 0, 0, 0.9);
+  background: linear-gradient(180deg, rgba(244, 244, 247, 0.22) 0%, rgba(10, 10, 13, 0.02) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
 }
 
 /* Título metálico — o acabamento chrome da marca */

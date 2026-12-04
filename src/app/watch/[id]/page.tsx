@@ -6,6 +6,7 @@ import BackButton from "@/components/BackButton";
 import EraTheme from "@/components/EraTheme";
 import Player from "@/components/Player";
 import Row from "@/components/Row";
+import WatchLibraryControls from "@/components/WatchLibraryControls";
 import { getEras, getVideo, getVideos } from "@/lib/data";
 import { heroThumbnail, parseSource } from "@/lib/player";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
@@ -126,15 +127,18 @@ export default async function WatchPage({
               {video.date ? ` · ${video.date}` : ""}
             </p>
           </div>
-          {era && (
-            <Link
-              href={`/eras/${era.slug}`}
-              className="rounded-full border border-line px-4 py-2 text-sm transition-colors hover:border-era"
-              style={{ color: era.accent }}
-            >
-              {era.name} Era →
-            </Link>
-          )}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <WatchLibraryControls videoId={video.id} />
+            {era && (
+              <Link
+                href={`/eras/${era.slug}`}
+                className="rounded-full border border-line px-4 py-2 text-sm transition-colors hover:border-era"
+                style={{ color: era.accent }}
+              >
+                {era.name} Era →
+              </Link>
+            )}
+          </div>
         </div>
       </div>
 

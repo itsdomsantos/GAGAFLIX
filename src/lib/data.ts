@@ -95,6 +95,55 @@ export async function getRecent(limit = 12): Promise<Video[]> {
     .slice(0, limit);
 }
 
+/**
+ * Top 10 most-watched videos on GAGAFLIX (based on page_views /watch/<id> over the
+ * last 60 days), padded cleanly with featured / newest live & MV highlights so
+ * the Netflix-style Top 10 row is always full.
+ */
+export async function getTopVideos(limit = 10): Promise<Video[]> {
+  const videos = await getVideos();
+  if (videos.length === 0) return [];
+  const byId = new Map(videos.map((v) => [v.id, v]));
+  const counts = new Map<string, number>();
+
+  if (hasSupabase) {
+    try {
+      const since = new Date(Date.now() - 60 * 86_400_000).toISOString();
+      const { data } = await getServerClient()
+        .from("page_views")
+        .select("path")
+        .like("path", "/watch/%")
+        .gte("created_at", since)
+        .limit(3000);
+      for (const row of data ?? []) {
+        const id = String(row.path ?? "").replace(/^\/watch\//, "").split(/[/?#]/)[0];
+        if (byId.has(id)) counts.set(id, (counts.get(id) ?? 0) + 1);
+      }
+    } catch {
+      // fall back smoothly to featured/newest ranking
+    }
+  }
+
+  const ranked = [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([id]) => byId.get(id)!)
+    .filter(Boolean);
+
+  const seen = new Set(ranked.map((v) => v.id));
+  const fallbackPool = [
+    ...videos.filter((v) => v.featured || v.is_hero),
+    ...videos.filter((v) => v.type === "live" || v.type === "mv"),
+    ...videos,
+  ];
+  for (const v of fallbackPool) {
+    if (ranked.length >= limit) break;
+    if (seen.has(v.id)) continue;
+    seen.add(v.id);
+    ranked.push(v);
+  }
+  return ranked.slice(0, limit);
+}
+
 export async function getTimeline(): Promise<TimelineMoment[]> {
   if (!hasSupabase) return sortMoments(seedTimeline);
   return fromSupabase(async () => {

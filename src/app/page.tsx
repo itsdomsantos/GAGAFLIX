@@ -2,21 +2,24 @@ import Link from "next/link";
 import EraCarousel from "@/components/EraCarousel";
 import TourCarousel from "@/components/TourCarousel";
 import Hero from "@/components/Hero";
+import PersonalRows from "@/components/PersonalRows";
 import Row from "@/components/Row";
 import PosterRow from "@/components/PosterRow";
+import TopTenRow from "@/components/TopTenRow";
 import NewsCard from "@/components/NewsCard";
 import { autoThumbnail } from "@/lib/player";
-import { getEras, getFeatured, getMovies, getRecent, getTours, getVideos } from "@/lib/data";
+import { getEras, getFeatured, getMovies, getRecent, getTopVideos, getTours, getVideos } from "@/lib/data";
 import { getNews } from "@/lib/news";
 import { VIDEO_TYPES, VIDEO_TYPE_LABELS } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const [featured, videos, recent, eras, tours, movies, news] = await Promise.all([
+  const [featured, videos, recent, topVideos, eras, tours, movies, news] = await Promise.all([
     getFeatured(),
     getVideos(),
     getRecent(12),
+    getTopVideos(10),
     getEras(),
     getTours(),
     getMovies(),
@@ -24,6 +27,17 @@ export default async function HomePage() {
   ]);
 
   const accents = Object.fromEntries(eras.map((e) => [e.slug, e.accent]));
+  const eraBySlug = new Map(eras.map((e) => [e.slug, e]));
+
+  // Build up to 5 Hero Carousel slides (hero pick first, then featured videos)
+  const heroPool = [
+    ...(featured ? [featured] : []),
+    ...videos.filter((v) => v.featured && v.id !== featured?.id),
+  ].slice(0, 5);
+  const heroSlides = heroPool.map((v) => ({
+    video: v,
+    era: v.era_slug ? eraBySlug.get(v.era_slug) ?? null : null,
+  }));
 
   // Featured row: videos flagged featured, shown as 4:5 posters.
   const featuredItems = videos
@@ -36,6 +50,16 @@ export default async function HomePage() {
       href: `/watch/${v.id}`,
       external: false,
     }));
+
+  // Top 10 on GAGAFLIX Netflix-style ranked posters
+  const topTenItems = topVideos.map((v) => ({
+    key: v.id,
+    title: v.title,
+    subtitle: [VIDEO_TYPE_LABELS[v.type], v.date?.slice(0, 4)].filter(Boolean).join(" · "),
+    cover: v.poster_url || autoThumbnail(v),
+    href: `/watch/${v.id}`,
+    external: false,
+  }));
 
   // Movies row: poster cards that link out to a streaming service.
   const movieItems = movies.map((m) => ({
@@ -53,12 +77,16 @@ export default async function HomePage() {
   return (
     <div className="pb-16">
       {featured ? (
-        <Hero video={featured} era={featuredEra} />
+        <Hero video={featured} era={featuredEra} slides={heroSlides} />
       ) : (
         <section className="flex min-h-[60vh] items-end px-6 pb-14">
           <h1 className="font-display text-6xl chrome-text">GAGAFLIX</h1>
         </section>
       )}
+
+      <PersonalRows videos={videos} accents={accents} />
+
+      <TopTenRow title="Top 10 on GAGAFLIX" items={topTenItems} />
 
       <PosterRow title="Featured" items={featuredItems} />
 

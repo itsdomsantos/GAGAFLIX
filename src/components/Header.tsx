@@ -53,7 +53,16 @@ export default function Header({ hidden = [] }: { hidden?: string[] }) {
           ))}
         </nav>
 
-        <div className="ml-auto flex items-center gap-4">
+        <div className="ml-auto flex items-center gap-2">
+          <a
+            href="/api/random"
+            title="Surprise me — random Gaga performance"
+            aria-label="Surprise me — random video"
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/35 px-3 py-1.5 text-xs font-medium text-muted backdrop-blur transition-colors hover:border-accent hover:text-text"
+          >
+            <span aria-hidden="true">🎲</span>
+            <span className="hidden sm:inline">Surprise me</span>
+          </a>
           <Link
             href="/search"
             aria-label="Search (press /)"
