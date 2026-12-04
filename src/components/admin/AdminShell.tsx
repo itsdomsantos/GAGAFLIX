@@ -16,7 +16,9 @@ export const btnGhostCls =
 
 const nav = [
   { href: "/admin", label: "Dashboard" },
-  { href: "/admin/inbox", label: "Inbox" },
+  { href: "/admin/automation", label: "Automation", badgeKey: "social" as const },
+  { href: "/admin/alerts", label: "Alerts", badgeKey: "broken" as const },
+  { href: "/admin/inbox", label: "Inbox", badgeKey: "inbox" as const },
   { href: "/admin/videos", label: "Videos" },
   { href: "/admin/movies", label: "Movies" },
   { href: "/admin/import", label: "Import" },
@@ -25,14 +27,13 @@ const nav = [
   { href: "/admin/timeline", label: "Timeline" },
   { href: "/admin/stats", label: "Stats" },
   { href: "/admin/pages", label: "Pages" },
-  { href: "/admin/alerts", label: "Alerts" },
-  { href: "/admin/automation", label: "Automation" },
 ];
 
 export default function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [session, setSession] = useState<Session | null>(null);
   const [checking, setChecking] = useState(true);
+  const [badges, setBadges] = useState({ social: 0, broken: 0, inbox: 0 });
 
   useEffect(() => {
     if (!hasSupabase) {
@@ -48,6 +49,22 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
     return () => sub.subscription.unsubscribe();
   }, []);
 
+  useEffect(() => {
+    if (!session) return;
+    const supabase = getBrowserClient();
+    Promise.all([
+      supabase.from("social_queue").select("id", { count: "exact", head: true }).or("status.eq.pending,and(status.eq.approved,error.not.is.null)"),
+      supabase.from("videos").select("id", { count: "exact", head: true }).not("unavailable_since", "is", null),
+      supabase.from("video_inbox").select("id", { count: "exact", head: true }).eq("status", "pending"),
+    ]).then(([s, b, i]) => {
+      setBadges({
+        social: s.count ?? 0,
+        broken: b.count ?? 0,
+        inbox: i.count ?? 0,
+      });
+    });
+  }, [session, pathname]);
+
   if (!hasSupabase) return <SetupCard />;
   if (checking) {
     return (
@@ -60,28 +77,46 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
 
   return (
     <div className="min-h-screen">
-      <div className="border-b border-line bg-surface/60 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4 sm:px-6">
-          <Link href="/" className="font-display text-2xl chrome-text">
+      <div className="sticky top-0 z-30 border-b border-line bg-surface/85 backdrop-blur">
+        <div className="mx-auto flex h-14 max-w-6xl items-center gap-4 px-4 sm:px-6">
+          <Link href="/" className="shrink-0 font-display text-2xl chrome-text">
             GAGAFLIX
           </Link>
-          <span className="rounded bg-surface-2 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-muted">
+          <span className="hidden shrink-0 rounded bg-surface-2 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-muted sm:inline-block">
             Admin
           </span>
-          <nav className="flex items-center gap-4 text-sm">
-            {nav.map((n) => (
-              <Link
-                key={n.href}
-                href={n.href}
-                className={pathname === n.href ? "text-text" : "text-muted hover:text-text"}
-              >
-                {n.label}
-              </Link>
-            ))}
+          <nav className="flex flex-1 items-center gap-3.5 overflow-x-auto whitespace-nowrap py-1 text-sm">
+            {nav.map((n) => {
+              const count = n.badgeKey ? badges[n.badgeKey] : 0;
+              return (
+                <Link
+                  key={n.href}
+                  href={n.href}
+                  className={`inline-flex items-center gap-1.5 transition-colors ${
+                    pathname === n.href ? "font-semibold text-text" : "text-muted hover:text-text"
+                  }`}
+                >
+                  {n.label}
+                  {count > 0 && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold tabular-nums ${
+                        n.badgeKey === "broken"
+                          ? "bg-red-500/20 text-red-300 ring-1 ring-red-500/40"
+                          : n.badgeKey === "social"
+                            ? "bg-accent/20 text-accent ring-1 ring-accent/50"
+                            : "bg-surface-2 text-muted ring-1 ring-line"
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
           </nav>
           <button
             onClick={() => getBrowserClient().auth.signOut()}
-            className="ml-auto text-sm text-muted transition-colors hover:text-accent"
+            className="shrink-0 text-sm text-muted transition-colors hover:text-accent"
           >
             Sign out
           </button>

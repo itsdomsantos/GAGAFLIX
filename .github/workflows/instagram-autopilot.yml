@@ -53,9 +53,16 @@ jobs:
       - name: Pick slot
         id: slot
         run: |
+          DOW=$(date -u +%u)
           case "${{ github.event.schedule }}" in
             "30 10 * * *") echo "slot=news" >> "$GITHUB_OUTPUT" ;;
-            "30 17 * * *") echo "slot=live-reel" >> "$GITHUB_OUTPUT" ;;
+            "30 17 * * *")
+              if [ "$DOW" = "2" ] || [ "$DOW" = "4" ] || [ "$DOW" = "6" ]; then
+                echo "slot=top5-reel" >> "$GITHUB_OUTPUT"
+              else
+                echo "slot=live-reel" >> "$GITHUB_OUTPUT"
+              fi
+              ;;
             "0 21 * * *")  echo "slot=news-reel" >> "$GITHUB_OUTPUT" ;;
             "")            echo "slot=${{ inputs.slot }}" >> "$GITHUB_OUTPUT" ;;
             *)             echo "slot=news" >> "$GITHUB_OUTPUT" ;;

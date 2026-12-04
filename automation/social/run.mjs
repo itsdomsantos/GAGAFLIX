@@ -898,6 +898,19 @@ async function main() {
       const fn = FORMATS[slot];
       if (!fn) throw new Error(`Unknown slot "${slot}" — use top5-reel, live-reel, news-reel, news, extra, today, new, vault, era or reel`);
       result = await fn(data, state, browser, insights);
+      // If the morning news slot has 0 breaking news in the last 48h, automatically fall back
+      // to an anniversary / vault / era card so the owner ALWAYS has fresh content ready to approve!
+      if (!result && slot === "news") {
+        console.log("No breaking Gaga news in 48h — falling back to extra/vault card for morning slot.");
+        result = (await todayPost(data, state, browser)) ?? (await newPost(data, state, browser));
+        if (!result) {
+          for (let k = 0; k < PROMOS.length && !result; k++) {
+            result = await FORMATS[PROMOS[((state.promoIndex || 0) + k) % PROMOS.length]](data, state, browser, insights);
+            if (result) state.promoIndex = (state.promoIndex || 0) + k;
+          }
+          promoUsed = Boolean(result);
+        }
+      }
     }
   } finally {
     await browser.close();
