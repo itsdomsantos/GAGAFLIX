@@ -181,11 +181,26 @@ async function downloadYoutubeClip(url, outFile) {
     writeFileSync(cookiesFile, process.env.YT_COOKIES.trim() + "\n", { mode: 0o600 });
   }
 
-  const clientAttempts = cookiesFile
-    ? ["default", "web", "mweb", "tv_embedded"]
-    : ["android_vr", "tv_embedded", "ios", "mweb", "web"];
+  // Try with YT_COOKIES first, then automatically fall back to cookie-less mobile/VR clients
+  // in case YouTube rotated/expired the exported session cookie.
+  const attemptPlan = cookiesFile
+    ? [
+        { client: "default", useCookies: true },
+        { client: "web", useCookies: true },
+        { client: "mweb", useCookies: true },
+        { client: "android_vr", useCookies: false },
+        { client: "ios", useCookies: false },
+        { client: "tv_embedded", useCookies: false },
+      ]
+    : [
+        { client: "android_vr", useCookies: false },
+        { client: "ios", useCookies: false },
+        { client: "tv_embedded", useCookies: false },
+        { client: "mweb", useCookies: false },
+        { client: "web", useCookies: false },
+      ];
 
-  for (const client of clientAttempts) {
+  for (const { client, useCookies } of attemptPlan) {
     const args = [
       "--no-playlist",
       "--no-warnings",
@@ -198,7 +213,7 @@ async function downloadYoutubeClip(url, outFile) {
     if (client !== "default") {
       args.push("--extractor-args", `youtube:player_client=${client}`);
     }
-    if (cookiesFile && existsSync(cookiesFile)) {
+    if (useCookies && cookiesFile && existsSync(cookiesFile)) {
       args.unshift("--cookies", cookiesFile);
     }
     args.push(url);
@@ -206,16 +221,16 @@ async function downloadYoutubeClip(url, outFile) {
     try {
       await exec("yt-dlp", args, { maxBuffer: 20 * 1024 * 1024, timeout: 180_000 });
       if (existsSync(targetFile)) {
-        console.log(`✓ yt-dlp downloaded via client=${client}`);
+        console.log(`✓ yt-dlp downloaded via client=${client} (cookies=${useCookies})`);
         return targetFile;
       }
       if (existsSync(outFile)) {
-        console.log(`✓ yt-dlp downloaded via client=${client}`);
+        console.log(`✓ yt-dlp downloaded via client=${client} (cookies=${useCookies})`);
         return outFile;
       }
     } catch (err) {
       const detail = (err.stderr || err.message || "").replace(/\s+/g, " ").trim().slice(0, 220);
-      console.warn(`⚠ yt-dlp (${client}) failed for ${url}: ${detail}`);
+      console.warn(`⚠ yt-dlp (${client}, cookies=${useCookies}) failed for ${url}: ${detail}`);
     }
   }
   return null;

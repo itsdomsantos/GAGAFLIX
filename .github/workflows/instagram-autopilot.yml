@@ -12,9 +12,9 @@ name: Instagram autopilot
 # explicit owner approval ("Autorizar e Postar").
 on:
   schedule:
-    - cron: "30 10 * * *" # morning news
-    - cron: "30 17 * * *" # main live performance reel
-    - cron: "0 21 * * *"  # evening news reel
+    - cron: "17 10 * * *" # morning news (or archive/vault fallback)
+    - cron: "23 17 * * *" # afternoon live-reel / top5-reel
+    - cron: "11 21 * * *" # evening news-reel
   workflow_dispatch:
     inputs:
       slot:
@@ -55,15 +55,15 @@ jobs:
         run: |
           DOW=$(date -u +%u)
           case "${{ github.event.schedule }}" in
-            "30 10 * * *") echo "slot=news" >> "$GITHUB_OUTPUT" ;;
-            "30 17 * * *")
+            "17 10 * * *") echo "slot=news" >> "$GITHUB_OUTPUT" ;;
+            "23 17 * * *")
               if [ "$DOW" = "2" ] || [ "$DOW" = "4" ] || [ "$DOW" = "6" ]; then
                 echo "slot=top5-reel" >> "$GITHUB_OUTPUT"
               else
                 echo "slot=live-reel" >> "$GITHUB_OUTPUT"
               fi
               ;;
-            "0 21 * * *")  echo "slot=news-reel" >> "$GITHUB_OUTPUT" ;;
+            "11 21 * * *") echo "slot=news-reel" >> "$GITHUB_OUTPUT" ;;
             "")            echo "slot=${{ inputs.slot }}" >> "$GITHUB_OUTPUT" ;;
             *)             echo "slot=news" >> "$GITHUB_OUTPUT" ;;
           esac
