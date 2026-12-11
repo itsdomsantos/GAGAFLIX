@@ -56,37 +56,43 @@ function formatInsightsContext(insights) {
 
 async function callGeminiJson(prompt) {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) return null;
-
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(DEFAULT_MODEL)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.75,
-          responseMimeType: "application/json",
-        },
-      }),
-    });
-    if (!res.ok) {
-      const errTxt = await res.text().catch(() => "");
-      console.warn(`⚠ Gemini (${DEFAULT_MODEL}) returned ${res.status}: ${errTxt.slice(0, 200)}`);
-      return null;
-    }
-    const json = await res.json();
-    const raw = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    if (!raw) return null;
-    const cleaned = raw.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
-    const parsed = JSON.parse(cleaned);
-    console.log(`✓ Gemini (${DEFAULT_MODEL}) generated marketing copy`);
-    return parsed;
-  } catch (err) {
-    console.warn(`⚠ Gemini copywriter fallback (${err.message})`);
+  if (!apiKey) {
+    console.warn("⚠ GEMINI_API_KEY is not set in GitHub Secrets — using fallback copy");
     return null;
   }
+
+  const models = [...new Set([DEFAULT_MODEL, "gemini-2.5-flash", "gemini-2.0-flash"])];
+  for (const model of models) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.75,
+            responseMimeType: "application/json",
+          },
+        }),
+      });
+      if (!res.ok) {
+        const errTxt = await res.text().catch(() => "");
+        console.warn(`⚠ Gemini (${model}) returned ${res.status}: ${errTxt.slice(0, 200)}`);
+        continue;
+      }
+      const json = await res.json();
+      const raw = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+      if (!raw) continue;
+      const cleaned = raw.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+      const parsed = JSON.parse(cleaned);
+      console.log(`✓ Gemini (${model}) generated marketing copy`);
+      return parsed;
+    } catch (err) {
+      console.warn(`⚠ Gemini (${model}) error: ${err.message}`);
+    }
+  }
+  return null;
 }
 
 function enforceCaptionRules(caption, fallbackCaption) {

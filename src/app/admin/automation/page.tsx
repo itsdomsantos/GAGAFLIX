@@ -110,7 +110,7 @@ export default function AdminAutomation() {
           custom_title: customTitle.trim(),
           custom_summary: customSummary.trim(),
           custom_mode: customMode,
-          custom_vo_start: customVoStart.trim() || "0",
+          custom_vo_start: customVoStart.trim().replace(",", ".") || "0",
         },
       });
       if (!res.ok) throw new Error(res.error ?? "Falha ao iniciar edição na cloud.");

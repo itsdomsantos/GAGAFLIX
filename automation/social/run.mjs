@@ -852,21 +852,41 @@ async function top5ReelPost(data, state, browser, insights) {
   };
 }
 
-async function customReelPost(data, _state, browser, insights) {
+async function customReelPost(data, state, browser, insights) {
   const videoUrl = process.env.CUSTOM_VIDEO_URL?.trim();
   const title = process.env.CUSTOM_TITLE?.trim();
   const rawNotes = process.env.CUSTOM_SUMMARY?.trim() || "";
   const mode = process.env.CUSTOM_MODE?.trim() === "original" ? "original" : "narrated";
-  const voStartSec = parseFloat(process.env.CUSTOM_VO_START || "0") || 0;
+  const voStartSec = parseFloat(String(process.env.CUSTOM_VO_START || "0").replace(",", ".")) || 0;
   if (!videoUrl || !title) {
     throw new Error("CUSTOM_VIDEO_URL and CUSTOM_TITLE are required for custom-reel.");
   }
 
-  // If narrated and user didn't write a detailed summary, automatically research the real breaking news!
-  const summaryText =
-    mode === "narrated" && rawNotes.length < 40
-      ? await researchTopicWithGemini(title, rawNotes)
-      : rawNotes;
+  // If narrated and user didn't write detailed notes, first check our live Lady Gaga RSS feed
+  // for a matching story, and also ask Gemini Google Search Grounding for the exact breaking facts!
+  let summaryText = rawNotes;
+  if (mode === "narrated" && summaryText.length < 40) {
+    let rssHint = "";
+    try {
+      const recentStories = await freshNews({ posted: {}, recentNews: [] }, now);
+      const words = norm(title)
+        .split(" ")
+        .filter((w) => w.length >= 4 && w !== "lady" && w !== "gaga" && w !== "joins");
+      const matched = recentStories.find((s) => {
+        const hay = ` ${norm(s.title)} ${norm(s.summary || "")} `;
+        return words.some((w) => hay.includes(` ${w} `));
+      });
+      if (matched) {
+        const full = await enrich(matched);
+        rssHint = [full.title, full.summary].filter(Boolean).join(". ");
+        console.log(`✓ Matched live RSS story for custom-reel: ${full.title}`);
+      }
+    } catch {
+      // ignore RSS lookup failure
+    }
+    const researched = await researchTopicWithGemini(title, rssHint || rawNotes);
+    summaryText = researched || rssHint || rawNotes;
+  }
 
   const found = photoFor(`${title} ${summaryText}`, data, null);
   const era = found?.era ?? null;

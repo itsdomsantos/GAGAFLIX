@@ -35,7 +35,9 @@ const DEFAULT_EL_MODEL = "eleven_v3";
 
 /** Fix phonetic pronunciation for TTS only (on-screen text & captions stay "GAGAFLIX"). */
 function prepareTtsText(raw, { allowAudioTags }) {
-  let t = String(raw ?? "").replace(/\bgagaflix\b/gi, "Gah-gah-flix");
+  // Two natural words ("Gaga flix") makes ElevenLabs & Edge-TTS pronounce "Gaga" naturally
+  // like "Lady Gaga" without the robotic pause caused by hyphenated syllables.
+  let t = String(raw ?? "").replace(/\bgagaflix\b/gi, "Gaga flix");
   if (!allowAudioTags) {
     // Strip ElevenLabs v3 [audio tags] so fallback voices never read them aloud
     t = t.replace(/\[[^\]]+\]\s*/g, "");
