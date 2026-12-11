@@ -27,6 +27,7 @@ export default function AdminMovies() {
   const [movies, setMovies] = useState<Movie[]>([]);
   const [form, setForm] = useState<FormState | null>(null);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -55,6 +56,28 @@ export default function AdminMovies() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  async function handleUploadCover(file: File) {
+    if (!form) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const supabase = getBrowserClient();
+      const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
+      const safeName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const storagePath = `uploads/movies/${safeName}`;
+      const { error: upErr } = await supabase.storage
+        .from("social")
+        .upload(storagePath, file, { upsert: true, contentType: file.type || "image/jpeg" });
+      if (upErr) throw upErr;
+      const { data } = supabase.storage.from("social").getPublicUrl(storagePath);
+      setForm((cur) => (cur ? { ...cur, cover_url: data.publicUrl } : cur));
+    } catch (err) {
+      setError(`Erro ao carregar imagem: ${err instanceof Error ? err.message : "tenta novamente"}`);
+    } finally {
+      setUploading(false);
+    }
+  }
+
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!form) return;
@@ -72,7 +95,7 @@ export default function AdminMovies() {
       ? await supabase.from("movies").update(payload).eq("id", form.id)
       : await supabase.from("movies").insert(payload);
     if (result.error) {
-      setError(`Could not save: ${result.error.message}`);
+      setError(`Não foi possível guardar: ${result.error.message}`);
     } else {
       setForm(null);
       await load();
@@ -81,9 +104,9 @@ export default function AdminMovies() {
   }
 
   async function remove(m: Movie) {
-    if (!window.confirm(`Delete “${m.title}”? This cannot be undone.`)) return;
+    if (!window.confirm(`Apagar “${m.title}”? Esta ação não pode ser desfeita.`)) return;
     const { error } = await getBrowserClient().from("movies").delete().eq("id", m.id);
-    if (error) setError(`Could not delete: ${error.message}`);
+    if (error) setError(`Não foi possível apagar: ${error.message}`);
     else await load();
   }
 
@@ -91,17 +114,17 @@ export default function AdminMovies() {
     <div>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-4xl chrome-text">Movies</h1>
+          <h1 className="font-display text-4xl chrome-text">Filmes</h1>
           <p className="mt-2 max-w-2xl text-sm text-muted">
-            4:5 poster cards that link out to a streaming service (Netflix, Disney+, Prime…).
-            Nothing is hosted here — paste a cover image and the film&apos;s link, and the card
-            opens it on its platform. For the homepage <strong>Featured</strong> row, just flag a
-            video as featured in <a href="/admin/videos" className="text-accent hover:underline">Videos</a>.
+            Cartazes 4:5 que abrem o filme na plataforma de streaming (Netflix, Prime, Max…).
+            Podes fazer upload direto da capa aqui ou colar um link. Para a fila{" "}
+            <strong>Featured</strong>, basta destacar um vídeo em{" "}
+            <a href="/admin/videos" className="text-accent hover:underline">Vídeos</a>.
           </p>
         </div>
         {!form && (
           <button className={btnCls} onClick={() => { setForm(empty); setError(null); }}>
-            + New movie
+            + Novo filme
           </button>
         )}
       </div>
@@ -114,7 +137,7 @@ export default function AdminMovies() {
         <form onSubmit={save} className="mt-6 rounded-lg border border-line bg-surface p-6">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="md:col-span-2">
-              <label htmlFor="m-title" className={labelCls}>Title</label>
+              <label htmlFor="m-title" className={labelCls}>Título</label>
               <input
                 id="m-title"
                 required
@@ -125,17 +148,17 @@ export default function AdminMovies() {
               />
             </div>
             <div>
-              <label htmlFor="m-subtitle" className={labelCls}>Subtitle (optional)</label>
+              <label htmlFor="m-subtitle" className={labelCls}>Subtítulo (opcional)</label>
               <input
                 id="m-subtitle"
                 className={inputCls}
                 value={form.subtitle}
                 onChange={(e) => setForm({ ...form, subtitle: e.target.value })}
-                placeholder="2018 · on Netflix"
+                placeholder="2018 · na Netflix"
               />
             </div>
             <div>
-              <label htmlFor="m-sort" className={labelCls}>Order (lower shows first)</label>
+              <label htmlFor="m-sort" className={labelCls}>Ordem (menor aparece primeiro)</label>
               <input
                 id="m-sort"
                 type="number"
@@ -145,18 +168,33 @@ export default function AdminMovies() {
               />
             </div>
             <div className="md:col-span-2">
-              <label htmlFor="m-cover" className={labelCls}>Cover image URL (4:5 poster)</label>
-              <input
-                id="m-cover"
-                type="url"
-                className={inputCls}
-                value={form.cover_url}
-                onChange={(e) => setForm({ ...form, cover_url: e.target.value })}
-                placeholder="https://…/poster.jpg"
-              />
+              <label htmlFor="m-cover" className={labelCls}>Capa 4:5 (upload direto ou link)</label>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  id="m-cover"
+                  type="text"
+                  className={`${inputCls} flex-1`}
+                  value={form.cover_url}
+                  onChange={(e) => setForm({ ...form, cover_url: e.target.value })}
+                  placeholder="/movies/poster.jpg ou https://…"
+                />
+                <label className={`${btnGhostCls} cursor-pointer whitespace-nowrap`}>
+                  {uploading ? "A enviar…" : "📤 Carregar imagem"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={uploading}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleUploadCover(f);
+                    }}
+                  />
+                </label>
+              </div>
             </div>
             <div className="md:col-span-2">
-              <label htmlFor="m-link" className={labelCls}>Streaming link (opens in a new tab)</label>
+              <label htmlFor="m-link" className={labelCls}>Link de streaming (abre num novo separador)</label>
               <input
                 id="m-link"
                 type="url"
@@ -171,18 +209,19 @@ export default function AdminMovies() {
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={form.cover_url.trim()}
-                  alt="Cover preview"
+                  alt="Pré-visualização da capa"
+                  referrerPolicy="no-referrer"
                   className="aspect-[4/5] w-40 rounded-md object-cover ring-1 ring-line"
                 />
               </div>
             )}
           </div>
           <div className="mt-6 flex gap-3">
-            <button type="submit" disabled={busy} className={btnCls}>
-              {busy ? "Saving…" : form.id ? "Save changes" : "Add movie"}
+            <button type="submit" disabled={busy || uploading} className={btnCls}>
+              {busy ? "A guardar…" : form.id ? "Guardar alterações" : "Adicionar filme"}
             </button>
             <button type="button" className={btnGhostCls} onClick={() => setForm(null)}>
-              Cancel
+              Cancelar
             </button>
           </div>
         </form>
@@ -194,7 +233,13 @@ export default function AdminMovies() {
             <div className="aspect-[4/5] w-12 shrink-0 overflow-hidden rounded bg-surface-2">
               {m.cover_url && (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={m.cover_url} alt="" loading="lazy" className="h-full w-full object-cover" />
+                <img
+                  src={m.cover_url}
+                  alt=""
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover"
+                />
               )}
             </div>
             <div className="min-w-0 flex-1">
@@ -202,20 +247,20 @@ export default function AdminMovies() {
               <p className="mt-0.5 truncate text-xs text-muted">
                 #{m.sort}
                 {m.subtitle ? ` · ${m.subtitle}` : ""}
-                {m.link ? " · has link" : " · no link yet"}
+                {m.link ? " · tem link" : " · sem link ainda"}
               </p>
             </div>
-            <button className={btnGhostCls} onClick={() => edit(m)}>Edit</button>
+            <button className={btnGhostCls} onClick={() => edit(m)}>Editar</button>
             <button
               className="rounded-md border border-line px-3 py-2 text-sm text-muted transition-colors hover:border-accent hover:text-accent"
               onClick={() => remove(m)}
             >
-              Delete
+              Apagar
             </button>
           </li>
         ))}
         {movies.length === 0 && (
-          <li className="p-6 text-sm text-muted">No movies yet — hit “+ New movie”. 🐾</li>
+          <li className="p-6 text-sm text-muted">Ainda sem filmes — carrega em “+ Novo filme”. 🐾</li>
         )}
       </ul>
     </div>
