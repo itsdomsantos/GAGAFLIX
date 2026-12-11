@@ -35,6 +35,7 @@ import {
   generatePerformanceCopy,
   generateTop5Copy,
   loadInsights,
+  researchTopicWithGemini,
 } from "./copywriter.mjs";
 import { photosForStory } from "./photos.mjs";
 import { hostFile, loadState, saveShortsPack, saveState } from "./state.mjs";
@@ -854,11 +855,18 @@ async function top5ReelPost(data, state, browser, insights) {
 async function customReelPost(data, _state, browser, insights) {
   const videoUrl = process.env.CUSTOM_VIDEO_URL?.trim();
   const title = process.env.CUSTOM_TITLE?.trim();
-  const summaryText = process.env.CUSTOM_SUMMARY?.trim() || "";
+  const rawNotes = process.env.CUSTOM_SUMMARY?.trim() || "";
   const mode = process.env.CUSTOM_MODE?.trim() === "original" ? "original" : "narrated";
+  const voStartSec = parseFloat(process.env.CUSTOM_VO_START || "0") || 0;
   if (!videoUrl || !title) {
     throw new Error("CUSTOM_VIDEO_URL and CUSTOM_TITLE are required for custom-reel.");
   }
+
+  // If narrated and user didn't write a detailed summary, automatically research the real breaking news!
+  const summaryText =
+    mode === "narrated" && rawNotes.length < 40
+      ? await researchTopicWithGemini(title, rawNotes)
+      : rawNotes;
 
   const found = photoFor(`${title} ${summaryText}`, data, null);
   const era = found?.era ?? null;
@@ -893,6 +901,7 @@ async function customReelPost(data, _state, browser, insights) {
     title,
     summary: summaryText,
     mode,
+    voStartSec,
     headline: aiCopy?.headline ?? undefined,
     voiceoverScript: mode === "narrated" ? (aiCopy?.voiceoverScript ?? undefined) : undefined,
     accent: era?.accent || "#E04E20",

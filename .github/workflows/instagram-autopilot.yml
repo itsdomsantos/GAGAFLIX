@@ -46,6 +46,11 @@ on:
         type: string
         required: false
         default: "narrated"
+      custom_vo_start:
+        description: "Optional second where voiceover starts (keeps 100% original audio before this second and auto-extends the tail clip)"
+        type: string
+        required: false
+        default: "0"
 
 permissions:
   contents: read
@@ -104,6 +109,7 @@ jobs:
           CUSTOM_TITLE: ${{ inputs.custom_title }}
           CUSTOM_SUMMARY: ${{ inputs.custom_summary }}
           CUSTOM_MODE: ${{ inputs.custom_mode }}
+          CUSTOM_VO_START: ${{ inputs.custom_vo_start }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

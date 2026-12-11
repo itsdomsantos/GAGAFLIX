@@ -79,6 +79,7 @@ export default function AdminAutomation() {
   const [customTitle, setCustomTitle] = useState("");
   const [customSummary, setCustomSummary] = useState("");
   const [customMode, setCustomMode] = useState<"narrated" | "original">("narrated");
+  const [customVoStart, setCustomVoStart] = useState("");
   const [uploadingCustom, setUploadingCustom] = useState(false);
 
   async function submitCustomReel(e: React.FormEvent) {
@@ -109,6 +110,7 @@ export default function AdminAutomation() {
           custom_title: customTitle.trim(),
           custom_summary: customSummary.trim(),
           custom_mode: customMode,
+          custom_vo_start: customVoStart.trim() || "0",
         },
       });
       if (!res.ok) throw new Error(res.error ?? "Falha ao iniciar edição na cloud.");
@@ -116,6 +118,7 @@ export default function AdminAutomation() {
       setCustomFile(null);
       setCustomTitle("");
       setCustomSummary("");
+      setCustomVoStart("");
       setNotice("Vídeo enviado! A editar na cloud — o Reel pronto vai aparecer na Fila de Aprovação acima em ~90 segundos.");
       setTimeout(() => setTick((n) => n + 1), 4000);
     } catch (err) {
@@ -494,24 +497,37 @@ export default function AdminAutomation() {
               <option value="original">🎬 Áudio Original (mantém 100% o som do vídeo)</option>
             </select>
           </div>
-          <div className="md:col-span-2">
+          <div>
             <label htmlFor="custom-title" className={labelCls}>Título / Tema da Notícia</label>
             <input
               id="custom-title"
               type="text"
               required
-              placeholder="Ex: Lady Gaga announces new Mayhem tour dates in Europe"
+              placeholder="Ex: Lady Gaga joins The Witcher IV"
               value={customTitle}
               onChange={(e) => setCustomTitle(e.target.value)}
               className={inputCls}
             />
           </div>
+          <div>
+            <label htmlFor="custom-vo-start" className={labelCls}>Narração começa aos X seg (opcional)</label>
+            <input
+              id="custom-vo-start"
+              type="number"
+              step="0.1"
+              min="0"
+              placeholder="Ex: 19.1 (mantém som da Gaga até aí e estende o fim)"
+              value={customVoStart}
+              onChange={(e) => setCustomVoStart(e.target.value)}
+              className={inputCls}
+            />
+          </div>
           <div className="md:col-span-2">
-            <label htmlFor="custom-summary" className={labelCls}>Notas / Factos para a Narração e Legenda (opcional)</label>
+            <label htmlFor="custom-summary" className={labelCls}>Notas (opcional — se deixares vazio, o Gemini pesquisa a notícia real!)</label>
             <textarea
               id="custom-summary"
               rows={2}
-              placeholder="Escreve os detalhes principais (em PT ou EN) — o Gemini transforma num guião em inglês para a voz Sarah + legenda IG + YouTube Shorts Pack."
+              placeholder="Deixa vazio para o bot pesquisar automaticamente a notícia real na net, ou escreve factos específicos."
               value={customSummary}
               onChange={(e) => setCustomSummary(e.target.value)}
               className={inputCls}

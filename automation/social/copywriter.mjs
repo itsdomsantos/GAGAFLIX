@@ -123,6 +123,40 @@ export function buildFallbackShortsPack({ title, caption, eraName, kind }) {
 }
 
 /**
+ * 0. Live Web News Research (Gemini + Google Search Grounding) for custom uploaded videos
+ *    when the owner only types a short headline/topic (e.g. "Lady Gaga The Witcher IV").
+ */
+export async function researchTopicWithGemini(topic, userNotes = "") {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || !topic) return userNotes || "";
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const prompt = `Today is ${todayStr}. Search the web for the latest real news about: "${topic}"${userNotes ? ` (context: ${userNotes})` : ""}.
+Return ONLY a concise 2-3 sentence factual summary in English (max 280 chars) covering the exact key facts (who, what, event, role/song, release date if announced). Do not include markdown or citations.`;
+  try {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(DEFAULT_MODEL)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        tools: [{ google_search: {} }],
+        generationConfig: { temperature: 0.3 },
+      }),
+    });
+    if (!res.ok) return userNotes || "";
+    const json = await res.json();
+    const txt = json?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join(" ").replace(/\s+/g, " ").trim();
+    if (txt && txt.length > 20) {
+      console.log(`✓ Gemini researched breaking news for "${topic}": ${txt.slice(0, 120)}...`);
+      return txt;
+    }
+  } catch (err) {
+    console.warn(`⚠ News research fallback: ${err.message}`);
+  }
+  return userNotes || "";
+}
+
+/**
  * 1. News / Archive Spotlight Reel copywriter (ElevenLabs v3 script + IG caption + YT Shorts pack).
  */
 export async function generateNewsReelCopy({ story, era, insights, fallbackCaption }) {

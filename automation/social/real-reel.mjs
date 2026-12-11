@@ -915,17 +915,20 @@ export async function renderTop5Reel({ themeTitle, items = [], headline, voiceov
 
 /**
  * 4. CUSTOM UPLOADED VIDEO REEL (user uploads a raw clip directly from /admin/automation).
- *    Zero YouTube/yt-dlp dependency! Supports two modes:
- *      - "narrated": Gemini script + ElevenLabs v3 Sarah voiceover + synced white subtitles +
- *                    ducked original audio + Chrome-Gothic overlay + 3:4 cover + GAGAFLIX outro
- *      - "original": Keeps 100% original video audio (-14 LUFS) + Chrome-Gothic overlay +
- *                    3:4 cover + GAGAFLIX outro
+ *    Zero YouTube/yt-dlp dependency! Supports three modes:
+ *      - "narrated" with voStartSec > 0 (HYBRID): keeps 100% original audio from 0..voStartSec,
+ *        then mutes original audio, AUTO-EXTENDS the final clip to fit Sarah's ElevenLabs v3
+ *        voiceover cleanly (never cutting off her voice!), adds white synced captions ONLY
+ *        during the voiceover part + Chrome-Gothic overlay + close-up 3:4 cover + GAGAFLIX outro.
+ *      - "narrated" with voStartSec = 0: narrates full clip (auto-looping if shorter than VO).
+ *      - "original": keeps 100% original video audio (-14 LUFS) + overlay + cover + outro.
  */
 export async function renderCustomVideoReel({
   videoUrl,
   title,
   summary,
   mode = "narrated",
+  voStartSec = 0,
   headline,
   voiceoverScript,
   accent = "#E04E20",
@@ -941,7 +944,6 @@ export async function renderCustomVideoReel({
   const srcDur = await probeDuration(rawPath);
   if (!srcDur || srcDur < 1) throw new Error("Uploaded video file could not be read by ffprobe.");
 
-  // Check if source video actually has an audio stream (screen recordings/GIFs sometimes don't!)
   const { stdout: aProbe } = await exec("ffprobe", [
     "-v", "error",
     "-select_streams", "a",
@@ -963,6 +965,7 @@ export async function renderCustomVideoReel({
   ].join(",");
 
   const isNarrated = mode !== "original";
+  const cutSec = isNarrated && Number.isFinite(voStartSec) && voStartSec > 0.5 && voStartSec < srcDur - 0.5 ? voStartSec : 0;
   const pill = isNarrated ? "Gaga news" : "Live archive";
   const metaRight = isNarrated ? "Gagaflix News" : "Gagaflix Exclusive";
 
@@ -980,11 +983,92 @@ export async function renderCustomVideoReel({
     browser,
   );
 
-  let mainClip = join(outDir, "main.mp4");
-  let baseForCover = join(outDir, "base.mp4");
+  const mainClip = join(outDir, "main.mp4");
+  const baseForCover = join(outDir, "base.mp4");
   let ttsProvider = null;
 
-  if (isNarrated) {
+  if (isNarrated && cutSec > 0) {
+    // HYBRID MODE: 0..cutSec keeps 100% original audio; cutSec..end mutes original audio
+    // and auto-extends the final clip smoothly to fit the full ElevenLabs v3 voiceover!
+    const script =
+      voiceoverScript ||
+      [
+        `[excited] ${cleanTitle}.`,
+        summary ? `[curious] ${summary.replace(/\s+/g, " ").trim()}` : "",
+        "[warmly] Watch every Lady Gaga era and moment free on Gagaflix... link in bio.",
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+    const voPath = join(outDir, "voiceover.mp3");
+    const tts = await synthesizeVoiceover(script, voPath);
+    ttsProvider = tts.provider;
+    const voDur = Math.max(4.5, (await probeDuration(voPath)) + 0.6);
+
+    const part1 = join(outDir, "hybrid-p1.mp4");
+    const part2Raw = join(outDir, "hybrid-p2-raw.mp4");
+    const part2Ext = join(outDir, "hybrid-p2-ext.mp4");
+
+    // Part 1: original footage + 100% original audio (-14 LUFS)
+    await runFfmpeg([
+      "-t", cutSec.toFixed(2),
+      "-i", rawPath,
+      ...(hasAudio ? [] : ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]),
+      "-vf", baseVf,
+      ...(hasAudio
+        ? ["-af", `loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,afade=t=out:st=${Math.max(0.5, cutSec - 0.25).toFixed(2)}:d=0.25`]
+        : ["-map", "0:v", "-map", "1:a"]),
+      "-c:v", "libx264", "-preset", "fast", "-crf", "17",
+      "-c:a", "aac", "-b:a", "192k",
+      part1,
+    ]);
+
+    // Extract raw final clip (cutSec..end) video-only, then auto-loop/extend to exact voDur!
+    await runFfmpeg([
+      "-ss", cutSec.toFixed(2),
+      "-i", rawPath,
+      "-vf", baseVf,
+      "-an",
+      "-c:v", "libx264", "-preset", "fast", "-crf", "17",
+      part2Raw,
+    ]);
+    const tailDur = await probeDuration(part2Raw);
+
+    const assPath = writeVoiceoverAss(script, voDur, join(outDir, "captions.ass"));
+    const fontsDir = ffEscapePath(join(HERE, "assets"));
+    const assFilter = `ass='${ffEscapePath(assPath)}':fontsdir='${fontsDir}'`;
+
+    await runFfmpeg([
+      ...(tailDur < voDur ? ["-stream_loop", "-1"] : []),
+      "-i", part2Raw,
+      "-i", voPath,
+      "-t", voDur.toFixed(2),
+      "-filter_complex",
+      `[0:v]fps=30,${assFilter},fade=t=out:st=${Math.max(0.5, voDur - 0.35).toFixed(2)}:d=0.35,format=yuv420p[v];` +
+        `[1:a]loudnorm=I=-11:TP=-1.0:LRA=7,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,afade=t=out:st=${Math.max(0.5, voDur - 0.35).toFixed(2)}:d=0.35[a]`,
+      "-map", "[v]", "-map", "[a]",
+      "-c:v", "libx264", "-preset", "fast", "-crf", "17",
+      "-c:a", "aac", "-b:a", "192k",
+      part2Ext,
+    ]);
+
+    // Concat Part 1 + Part 2 and apply transparent Chrome-Gothic overlay on top
+    await runFfmpeg([
+      "-i", part1,
+      "-i", part2Ext,
+      "-i", overlayPng,
+      "-filter_complex",
+      "[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[cv][ca];" +
+        "[cv][2:v]overlay=0:0:format=auto,format=yuv420p[v]",
+      "-map", "[v]", "-map", "[ca]",
+      "-c:v", "libx264", "-preset", "medium", "-crf", "17",
+      "-c:a", "aac", "-b:a", "192k",
+      mainClip,
+    ]);
+
+    // Use part1 for clean close-up cover frame extraction
+    await runFfmpeg(["-i", part1, "-c", "copy", baseForCover]);
+  } else if (isNarrated) {
     const script =
       voiceoverScript ||
       [
@@ -1001,16 +1085,13 @@ export async function renderCustomVideoReel({
     const voDur = Math.max(8, (await probeDuration(voPath)) + 0.7);
     const targetDur = Math.min(35, voDur);
 
-    // Loop source video seamlessly if shorter than voiceover, or trim cleanly if longer
     await runFfmpeg([
       ...(srcDur < targetDur ? ["-stream_loop", "-1"] : []),
       "-i", rawPath,
       "-t", targetDur.toFixed(2),
       "-vf", baseVf,
       ...(hasAudio ? ["-af", "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"] : ["-an"]),
-      "-c:v", "libx264",
-      "-preset", "fast",
-      "-crf", "17",
+      "-c:v", "libx264", "-preset", "fast", "-crf", "17",
       ...(hasAudio ? ["-c:a", "aac", "-b:a", "192k"] : []),
       baseForCover,
     ]);
@@ -1029,18 +1110,13 @@ export async function renderCustomVideoReel({
       "-i", voPath,
       "-filter_complex",
       `[0:v][1:v]overlay=0:0:format=auto,${assFilter},fade=t=out:st=${Math.max(1, targetDur - 0.4).toFixed(2)}:d=0.4,format=yuv420p[v];${audioGraph}`,
-      "-map", "[v]",
-      "-map", "[a]",
+      "-map", "[v]", "-map", "[a]",
       "-t", targetDur.toFixed(2),
-      "-c:v", "libx264",
-      "-preset", "medium",
-      "-crf", "17",
-      "-c:a", "aac",
-      "-b:a", "192k",
+      "-c:v", "libx264", "-preset", "medium", "-crf", "17",
+      "-c:a", "aac", "-b:a", "192k",
       mainClip,
     ]);
   } else {
-    // Original audio mode (keeps 100% original sound up to 35s)
     const clipDur = Math.min(35, srcDur);
     await runFfmpeg([
       "-i", rawPath,
@@ -1050,11 +1126,8 @@ export async function renderCustomVideoReel({
       ...(hasAudio
         ? ["-af", `loudnorm=I=-14:TP=-1.5:LRA=11,afade=t=in:st=0:d=0.25,afade=t=out:st=${Math.max(1, clipDur - 0.4).toFixed(2)}:d=0.4`]
         : ["-map", "0:v", "-map", "1:a"]),
-      "-c:v", "libx264",
-      "-preset", "fast",
-      "-crf", "17",
-      "-c:a", "aac",
-      "-b:a", "192k",
+      "-c:v", "libx264", "-preset", "fast", "-crf", "17",
+      "-c:a", "aac", "-b:a", "192k",
       baseForCover,
     ]);
 
@@ -1063,18 +1136,16 @@ export async function renderCustomVideoReel({
       "-i", overlayPng,
       "-filter_complex",
       `[0:v][1:v]overlay=0:0:format=auto,fade=t=out:st=${Math.max(1, clipDur - 0.4).toFixed(2)}:d=0.4,format=yuv420p[v]`,
-      "-map", "[v]",
-      "-map", "0:a",
-      "-c:v", "libx264",
-      "-preset", "medium",
-      "-crf", "17",
+      "-map", "[v]", "-map", "0:a",
+      "-c:v", "libx264", "-preset", "medium", "-crf", "17",
       "-c:a", "copy",
       mainClip,
     ]);
   }
 
+  // Extract cover frame from the close-up near the beginning (~1.5s)
   const rawFrame = join(outDir, "cover-raw.jpg");
-  await extractCover(baseForCover, rawFrame, Math.min(1.8, Math.max(0.2, srcDur / 3)));
+  await extractCover(baseForCover, rawFrame, Math.min(1.5, Math.max(0.2, srcDur / 4)));
   const cover = join(outDir, "cover.jpg");
   await renderReelGraphic(
     "reel-cover",
@@ -1094,5 +1165,5 @@ export async function renderCustomVideoReel({
 
   const finalVideo = join(outDir, "reel.mp4");
   await appendOutro(mainClip, finalVideo);
-  return { video: finalVideo, cover, mode: `custom-${mode}`, ttsProvider };
+  return { video: finalVideo, cover, mode: cutSec > 0 ? "custom-hybrid" : `custom-${mode}`, ttsProvider };
 }
