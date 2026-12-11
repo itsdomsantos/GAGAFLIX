@@ -56,7 +56,7 @@ export async function POST(request: Request) {
   }
 
   if (data) {
-    void sendAdminPush({
+    await sendAdminPush({
       title: "🚨 Vídeo partido reportado",
       body: "Um visitante reportou um vídeo que não está a funcionar. Clica para rever.",
       url: "/admin/alerts",

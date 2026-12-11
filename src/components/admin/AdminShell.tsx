@@ -286,7 +286,7 @@ function AdminPushButton({ accessToken }: { accessToken: string }) {
   async function sendTestOrDisable() {
     setStatus("busy");
     try {
-      await fetch("/api/admin/push", {
+      const res = await fetch("/api/admin/push", {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -294,7 +294,16 @@ function AdminPushButton({ accessToken }: { accessToken: string }) {
         },
         body: JSON.stringify({ action: "test" }),
       });
-      setNote("Notificação de teste enviada!");
+      const json = (await res.json().catch(() => ({}))) as {
+        sent?: number;
+        failed?: number;
+        reason?: string;
+      };
+      if (json.sent && json.sent > 0) {
+        setNote(`✓ Notificação enviada para ${json.sent} dispositivo(s)!`);
+      } else {
+        setNote(`⚠ Não enviada: ${json.reason || "verifica as chaves VAPID no Vercel."}`);
+      }
     } finally {
       setStatus("subscribed");
     }

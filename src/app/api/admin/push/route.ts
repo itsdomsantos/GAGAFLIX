@@ -32,13 +32,16 @@ export async function POST(request: Request) {
   }
 
   if (body.action === "test") {
-    const res = await sendAdminPush({
-      title: "GAGAFLIX Admin 🔔",
-      body: "Notificações ativadas com sucesso no teu dispositivo!",
-      url: "/admin",
-      tag: "gagaflix-test",
-    });
-    return NextResponse.json({ ok: true, ...res });
+    const res = await sendAdminPush(
+      {
+        title: "GAGAFLIX Admin 🔔",
+        body: "Notificações ativadas com sucesso no teu dispositivo!",
+        url: "/admin",
+        tag: "gagaflix-test",
+      },
+      supabase,
+    );
+    return NextResponse.json({ ok: res.sent > 0, ...res });
   }
 
   const endpoint = body.subscription?.endpoint?.trim();

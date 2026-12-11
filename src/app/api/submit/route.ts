@@ -80,7 +80,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "Couldn't save that — try again later." }, { status: 500 });
   }
   if (!error) {
-    void sendAdminPush({
+    await sendAdminPush({
       title: "📥 Novo vídeo sugerido na Inbox",
       body: title ? `Sugestão de fã: ${title}` : "Um fã sugeriu um novo vídeo para o catálogo.",
       url: "/admin/inbox",

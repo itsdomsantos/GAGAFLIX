@@ -1,4 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import webpush from "web-push";
 import { supabaseUrl } from "@/lib/supabase";
 
@@ -9,29 +9,50 @@ export interface AdminPushPayload {
   tag?: string;
 }
 
+export interface AdminPushResult {
+  sent: number;
+  failed: number;
+  reason?: string;
+}
+
 /**
  * Sends a Web Push notification to all subscribed admin devices stored in
- * `public.push_subscriptions`. Gracefully no-ops if VAPID keys or service role
- * key are not configured yet, and automatically prunes expired (404/410) subs.
+ * `public.push_subscriptions`. Uses `clientOverride` (authenticated admin
+ * client) when provided, otherwise falls back to `SUPABASE_SERVICE_ROLE_KEY`.
+ * Auto-prunes expired (404/410) subscriptions.
  */
-export async function sendAdminPush(payload: AdminPushPayload): Promise<{ sent: number; failed: number }> {
+export async function sendAdminPush(
+  payload: AdminPushPayload,
+  clientOverride?: SupabaseClient,
+): Promise<AdminPushResult> {
   const publicKey = (process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "").trim();
   const privateKey = (process.env.VAPID_PRIVATE_KEY ?? "").trim();
   const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY ?? "").trim();
 
-  if (!publicKey || !privateKey || !supabaseUrl || !serviceKey) {
-    return { sent: 0, failed: 0 };
+  if (!publicKey || !privateKey) {
+    return { sent: 0, failed: 0, reason: "Faltam as chaves VAPID no Vercel." };
+  }
+
+  let db: SupabaseClient | null = clientOverride ?? null;
+  if (!db) {
+    if (!supabaseUrl || !serviceKey) {
+      return { sent: 0, failed: 0, reason: "Falta SUPABASE_SERVICE_ROLE_KEY no Vercel." };
+    }
+    db = createClient(supabaseUrl, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
   }
 
   webpush.setVapidDetails("mailto:admin@gagaflix.com", publicKey, privateKey);
 
-  const db = createClient(supabaseUrl, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-
-  const { data: subs, error } = await db.from("push_subscriptions").select("id, endpoint, p256dh, auth");
-  if (error || !subs || subs.length === 0) {
-    return { sent: 0, failed: 0 };
+  const { data: subs, error } = await db
+    .from("push_subscriptions")
+    .select("id, endpoint, p256dh, auth");
+  if (error) {
+    return { sent: 0, failed: 0, reason: `Erro Supabase: ${error.message}` };
+  }
+  if (!subs || subs.length === 0) {
+    return { sent: 0, failed: 0, reason: "Nenhum dispositivo subscrito." };
   }
 
   const body = JSON.stringify({
@@ -43,6 +64,7 @@ export async function sendAdminPush(payload: AdminPushPayload): Promise<{ sent: 
 
   let sent = 0;
   let failed = 0;
+  let lastError = "";
   const expiredIds: string[] = [];
 
   await Promise.all(
@@ -58,8 +80,9 @@ export async function sendAdminPush(payload: AdminPushPayload): Promise<{ sent: 
         sent++;
       } catch (err: unknown) {
         failed++;
-        const statusCode = (err as { statusCode?: number })?.statusCode;
-        if (statusCode === 404 || statusCode === 410) {
+        const e = err as { statusCode?: number; body?: string; message?: string };
+        lastError = e?.body || e?.message || `HTTP ${e?.statusCode ?? "error"}`;
+        if (e?.statusCode === 404 || e?.statusCode === 410) {
           expiredIds.push(s.id);
         }
       }
@@ -70,5 +93,5 @@ export async function sendAdminPush(payload: AdminPushPayload): Promise<{ sent: 
     await db.from("push_subscriptions").delete().in("id", expiredIds);
   }
 
-  return { sent, failed };
+  return { sent, failed, reason: sent === 0 && lastError ? lastError : undefined };
 }
