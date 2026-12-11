@@ -75,6 +75,7 @@ export default function AdminVideos() {
   const [form, setForm] = useState<FormState | null>(null);
   const [busy, setBusy] = useState(false);
   const [autoFilling, setAutoFilling] = useState(false);
+  const [cleaningTitle, setCleaningTitle] = useState(false);
   const [uploadingPoster, setUploadingPoster] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -147,6 +148,70 @@ export default function AdminVideos() {
       setError("Não foi possível obter os dados automáticos deste link.");
     } finally {
       setAutoFilling(false);
+    }
+  }
+
+  async function cleanFormTitleWithAI() {
+    if (!form?.title.trim()) return;
+    setCleaningTitle(true);
+    setError(null);
+    try {
+      const { data } = await getBrowserClient().auth.getSession();
+      const res = await fetch("/api/admin/clean-title", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${data.session?.access_token ?? ""}`,
+        },
+        body: JSON.stringify({
+          items: [{ title: form.title, type: form.type, event: form.event || null, date: form.date || null }],
+        }),
+      });
+      const json = (await res.json()) as { ok?: boolean; results?: { cleaned: string }[]; error?: string };
+      if (!res.ok || !json.results?.[0]?.cleaned) throw new Error(json.error || "Falha ao limpar título.");
+      setForm((cur) => (cur ? { ...cur, title: json.results![0].cleaned } : cur));
+    } catch (err) {
+      setError(`Erro na IA de títulos: ${err instanceof Error ? err.message : "tenta novamente"}`);
+    } finally {
+      setCleaningTitle(false);
+    }
+  }
+
+  async function bulkCleanTitlesWithAI() {
+    if (selected.size === 0) return;
+    const targets = videos.filter((v) => selected.has(v.id)).slice(0, 40);
+    if (!window.confirm(`Melhorar ${targets.length} título(s) com IA agora?`)) return;
+    setBulkBusy(true);
+    setError(null);
+    try {
+      const supabase = getBrowserClient();
+      const { data } = await supabase.auth.getSession();
+      const res = await fetch("/api/admin/clean-title", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${data.session?.access_token ?? ""}`,
+        },
+        body: JSON.stringify({
+          items: targets.map((v) => ({ id: v.id, title: v.title, type: v.type, event: v.event, date: v.date })),
+        }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        results?: { id: string; original: string; cleaned: string }[];
+        error?: string;
+      };
+      if (!res.ok || !json.results) throw new Error(json.error || "Falha na IA de títulos.");
+      const changed = json.results.filter((r) => r.cleaned && r.cleaned !== r.original);
+      for (const r of changed) {
+        await supabase.from("videos").update({ title: r.cleaned }).eq("id", r.id);
+      }
+      setSelected(new Set());
+      await load();
+    } catch (err) {
+      setError(`Erro ao melhorar títulos em massa: ${err instanceof Error ? err.message : "tenta novamente"}`);
+    } finally {
+      setBulkBusy(false);
     }
   }
 
@@ -392,14 +457,25 @@ export default function AdminVideos() {
 
             <div className="md:col-span-2">
               <label htmlFor="v-title" className={labelCls}>Título</label>
-              <input
-                id="v-title"
-                required
-                className={inputCls}
-                value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
-                placeholder="Lady Gaga — Abracadabra (Live at Coachella 2025)"
-              />
+              <div className="flex gap-2">
+                <input
+                  id="v-title"
+                  required
+                  className={inputCls}
+                  value={form.title}
+                  onChange={(e) => setForm({ ...form, title: e.target.value })}
+                  placeholder="Abracadabra (Live at Coachella 2025)"
+                />
+                <button
+                  type="button"
+                  onClick={cleanFormTitleWithAI}
+                  disabled={cleaningTitle || !form.title.trim()}
+                  title="Melhorar título com IA (estilo Netflix/Apple)"
+                  className={`${btnGhostCls} shrink-0 whitespace-nowrap`}
+                >
+                  {cleaningTitle ? "A melhorar…" : "✨ Melhorar título"}
+                </button>
+              </div>
             </div>
 
             <div>
@@ -724,6 +800,14 @@ export default function AdminVideos() {
                 className={`${btnGhostCls} py-1.5 text-xs`}
               >
                 ★ Destacar
+              </button>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={bulkCleanTitlesWithAI}
+                className={`${btnGhostCls} py-1.5 text-xs`}
+              >
+                ✨ Melhorar títulos (IA)
               </button>
               <button
                 type="button"
