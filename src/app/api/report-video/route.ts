@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { sendAdminPush } from "@/lib/push";
 import { getServerClient, hasSupabase } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
@@ -52,6 +53,15 @@ export async function POST(request: Request) {
   if (error) {
     console.error("[report-video]", error.message);
     return NextResponse.json({ ok: false, error: "Could not submit report" }, { status: 500 });
+  }
+
+  if (data) {
+    void sendAdminPush({
+      title: "🚨 Vídeo partido reportado",
+      body: "Um visitante reportou um vídeo que não está a funcionar. Clica para rever.",
+      url: "/admin/alerts",
+      tag: `broken-${videoId}`,
+    }).catch(() => {});
   }
 
   return NextResponse.json({ ok: true, flagged: Boolean(data) });

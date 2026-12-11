@@ -23,6 +23,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { VIDEO_TYPE_LABELS } from "../../src/lib/types.ts";
 import { ROOT, SITE_URL, adminClient, flag, loadSiteData, opt, summary } from "../lib.mjs";
+import { sendAdminPushFromWorker } from "./push.mjs";
 import { todaysEvents } from "./calendar.mjs";
 import { instagramConfigured, postCarousel, postImage, postReel } from "./instagram.mjs";
 import { enrich, freshNews, newsKey, sameStory, sentences } from "./news.mjs";
@@ -182,6 +183,13 @@ async function ship({ kind, title, files, caption, video, shorts }) {
   if (videoUrl && shorts) {
     await saveShortsPack(db, row.id, shorts);
   }
+
+  await sendAdminPushFromWorker(db, {
+    title: "🎬 Novo Reel/Post pronto para aprovar",
+    body: cleanTitle || "Novo conteúdo gerado na fila de aprovação.",
+    url: "/admin/automation",
+    tag: `social-${row.id}`,
+  });
 
   console.log(`✓ staged to /admin/automation approval queue (${row.id})`);
   summary(

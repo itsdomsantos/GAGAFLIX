@@ -326,3 +326,21 @@ create policy "public read site_settings" on public.site_settings
   for select using (true);
 create policy "admin write site_settings" on public.site_settings
   for all to authenticated using (true) with check (true);
+
+-- ============================================================
+-- PUSH SUBSCRIPTIONS — Admin PWA Web Push notifications (VAPID)
+-- ============================================================
+
+create table if not exists public.push_subscriptions (
+  id         uuid primary key default gen_random_uuid(),
+  endpoint   text unique not null,
+  p256dh     text not null,
+  auth       text not null,
+  user_agent text,
+  created_at timestamptz not null default now()
+);
+
+alter table public.push_subscriptions enable row level security;
+
+create policy "Admins manage push_subscriptions" on public.push_subscriptions
+  for all to authenticated using (true) with check (true);

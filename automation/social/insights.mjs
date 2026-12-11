@@ -11,6 +11,7 @@
  * new Reel/post adapts to what resonated most with Little Monsters.
  */
 import { adminClient, summary } from "../lib.mjs";
+import { sendAdminPushFromWorker } from "./push.mjs";
 
 const VERSION = process.env.IG_API_VERSION || "v23.0";
 const INSIGHTS_KEY = "instagram_insights";
@@ -229,6 +230,12 @@ async function main() {
     const { error } = await db.from("site_settings").upsert({ key: INSIGHTS_KEY, value: report });
     if (error) throw new Error(`Failed to save instagram_insights: ${error.message}`);
     console.log("✓ Saved weekly Instagram Insights to Supabase site_settings");
+    await sendAdminPushFromWorker(db, {
+      title: "📊 Relatório semanal de IG Insights pronto",
+      body: report.ownerSummaryPt.slice(0, 140),
+      url: "/admin",
+      tag: "gagaflix-insights",
+    });
   }
 
   summary(

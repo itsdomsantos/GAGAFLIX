@@ -25,6 +25,10 @@ export async function generateMetadata({
   const count = videos.filter((v) => v.era_slug === era.slug).length;
   const title = `${era.name} era (${era.years}) — Lady Gaga`;
   const description = `${era.description} ${count} video${count === 1 ? "" : "s"} on GAGAFLIX.`;
+  const ogUrl = `/api/og?title=${encodeURIComponent(`${era.name} Era`)}&subtitle=${encodeURIComponent(
+    description,
+  )}&tag=${encodeURIComponent(era.years)}&accent=${encodeURIComponent(era.accent)}`;
+  const image = era.image_url ?? ogUrl;
   return {
     title,
     description,
@@ -33,9 +37,9 @@ export async function generateMetadata({
       title,
       description,
       url: `/eras/${era.slug}`,
-      images: era.image_url ? [{ url: era.image_url, alt: era.name }] : undefined,
+      images: [{ url: image, width: 1200, height: 630, alt: era.name }],
     },
-    twitter: { card: "summary_large_image", title, description },
+    twitter: { card: "summary_large_image", title, description, images: [image] },
   };
 }
 
@@ -87,12 +91,15 @@ export default async function EraPage({
             {era.years}
           </p>
           {era.logo_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={era.logo_url}
-              alt={era.name}
-              className="mt-3 max-h-32 max-w-[80vw] object-contain sm:max-h-44"
-            />
+            <>
+              <h1 className="sr-only">{era.name}</h1>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={era.logo_url}
+                alt={era.name}
+                className="mt-3 max-h-32 max-w-[80vw] object-contain sm:max-h-44"
+              />
+            </>
           ) : (
             <h1 className="font-display mt-2 text-6xl chrome-text sm:text-8xl [text-wrap:balance]">
               {era.name}

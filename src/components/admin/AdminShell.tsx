@@ -114,12 +114,15 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
               );
             })}
           </nav>
-          <button
-            onClick={() => getBrowserClient().auth.signOut()}
-            className="shrink-0 text-sm text-muted transition-colors hover:text-accent"
-          >
-            Sair
-          </button>
+          <div className="flex shrink-0 items-center gap-2.5">
+            <AdminPushButton accessToken={session.access_token} />
+            <button
+              onClick={() => getBrowserClient().auth.signOut()}
+              className="shrink-0 text-sm text-muted transition-colors hover:text-accent"
+            >
+              Sair
+            </button>
+          </div>
         </div>
       </div>
       <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">{children}</div>
@@ -199,6 +202,134 @@ function LoginCard() {
           {busy ? "A entrar…" : "Entrar"}
         </button>
       </form>
+    </div>
+  );
+}
+
+function urlBase64ToUint8Array(base64String: string) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+  return outputArray;
+}
+
+function AdminPushButton({ accessToken }: { accessToken: string }) {
+  const [status, setStatus] = useState<"idle" | "subscribed" | "unsupported" | "busy">("idle");
+  const [note, setNote] = useState<string | null>(null);
+  const vapidPublicKey = (process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "").trim();
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+      setStatus("unsupported");
+      return;
+    }
+    navigator.serviceWorker
+      .register("/sw.js")
+      .then((reg) => reg.pushManager.getSubscription())
+      .then((sub) => {
+        if (sub) setStatus("subscribed");
+      })
+      .catch(() => {});
+  }, []);
+
+  async function enablePush() {
+    if (!vapidPublicKey) {
+      setNote("Falta configurar NEXT_PUBLIC_VAPID_PUBLIC_KEY no Vercel.");
+      return;
+    }
+    if (status === "unsupported") {
+      setNote("No iPhone, adiciona primeiro /admin ao Ecrã Principal (Partilhar → Adicionar ao Ecrã Principal).");
+      return;
+    }
+    setStatus("busy");
+    setNote(null);
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") {
+        setStatus("idle");
+        setNote("Permissão de notificações recusada.");
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+      });
+      const res = await fetch("/api/admin/push", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ action: "subscribe", subscription: sub.toJSON() }),
+      });
+      if (!res.ok) throw new Error("Falha ao registar subscrição.");
+      setStatus("subscribed");
+      setNote("Notificações ativadas! A enviar teste…");
+      await fetch("/api/admin/push", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ action: "test" }),
+      }).catch(() => {});
+    } catch (err) {
+      setStatus("idle");
+      setNote(err instanceof Error ? err.message : "Erro ao ativar notificações.");
+    }
+  }
+
+  async function sendTestOrDisable() {
+    setStatus("busy");
+    try {
+      await fetch("/api/admin/push", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ action: "test" }),
+      });
+      setNote("Notificação de teste enviada!");
+    } finally {
+      setStatus("subscribed");
+    }
+  }
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        disabled={status === "busy"}
+        onClick={status === "subscribed" ? sendTestOrDisable : enablePush}
+        title={
+          status === "subscribed"
+            ? "Push ativo — clica para enviar teste"
+            : "Ativar notificações push neste dispositivo"
+        }
+        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+          status === "subscribed"
+            ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+            : "border-line bg-surface-2 text-muted hover:border-accent hover:text-text"
+        }`}
+      >
+        <span aria-hidden="true">🔔</span>
+        <span className="hidden sm:inline">
+          {status === "busy" ? "…" : status === "subscribed" ? "Push ativo" : "Ativar Push"}
+        </span>
+      </button>
+      {note && (
+        <div
+          onClick={() => setNote(null)}
+          className="absolute right-0 top-10 z-50 w-64 cursor-pointer rounded-lg border border-line bg-surface p-3 text-xs text-muted shadow-xl"
+        >
+          {note}
+        </div>
+      )}
     </div>
   );
 }

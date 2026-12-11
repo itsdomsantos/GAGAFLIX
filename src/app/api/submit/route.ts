@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { suggestType } from "@/lib/classify";
 import { getVideos } from "@/lib/data";
 import { parseSource, youtubeId } from "@/lib/player";
+import { sendAdminPush } from "@/lib/push";
 import { getServerClient, hasSupabase } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
@@ -78,5 +79,14 @@ export async function POST(request: Request) {
     console.error("[submit]", error.message);
     return NextResponse.json({ ok: false, error: "Couldn't save that — try again later." }, { status: 500 });
   }
+  if (!error) {
+    void sendAdminPush({
+      title: "📥 Novo vídeo sugerido na Inbox",
+      body: title ? `Sugestão de fã: ${title}` : "Um fã sugeriu um novo vídeo para o catálogo.",
+      url: "/admin/inbox",
+      tag: "gagaflix-inbox",
+    }).catch(() => {});
+  }
+
   return NextResponse.json({ ok: true, duplicate: error?.code === "23505" });
 }

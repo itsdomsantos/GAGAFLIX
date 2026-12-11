@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import EraTheme from "@/components/EraTheme";
 import FilmGrain from "@/components/FilmGrain";
@@ -12,10 +13,34 @@ export async function generateMetadata({
   params,
 }: {
   params: Promise<{ slug: string }>;
-}) {
+}): Promise<Metadata> {
   const { slug } = await params;
   const tour = await getTour(slug);
-  return { title: tour ? `${tour.name}` : "Tours" };
+  if (!tour) return { title: "Tour not found" };
+  const title = `${tour.name} (${tour.years}) — Lady Gaga Tour`;
+  const description =
+    tour.tagline || tour.description || `Explore ${tour.name} setlist, live clips and stats on GAGAFLIX.`;
+  const ogFallback = `/api/og?title=${encodeURIComponent(tour.name)}&subtitle=${encodeURIComponent(
+    description,
+  )}&tag=${encodeURIComponent(`TOUR · ${tour.years}`)}&accent=${encodeURIComponent(tour.accent)}`;
+  const image = tour.backdrop_url ?? ogFallback;
+  return {
+    title,
+    description,
+    alternates: { canonical: `/tours/${tour.slug}` },
+    openGraph: {
+      title,
+      description,
+      url: `/tours/${tour.slug}`,
+      images: [{ url: image, width: 1200, height: 630, alt: tour.name }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: [image],
+    },
+  };
 }
 
 /**
@@ -72,12 +97,15 @@ export default async function TourPage({
             Tour · {tour.years}
           </p>
           {tour.logo_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={tour.logo_url}
-              alt={tour.name}
-              className="mt-3 max-h-32 max-w-[80vw] object-contain sm:max-h-44"
-            />
+            <>
+              <h1 className="sr-only">{tour.name}</h1>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={tour.logo_url}
+                alt={tour.name}
+                className="mt-3 max-h-32 max-w-[80vw] object-contain sm:max-h-44"
+              />
+            </>
           ) : (
             <h1 className="font-display mt-2 text-5xl chrome-text sm:text-7xl [text-wrap:balance]">
               {tour.name}

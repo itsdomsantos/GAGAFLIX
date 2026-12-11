@@ -39,9 +39,12 @@ export const metadata: Metadata = {
     title: "GAGAFLIX — The Ultimate Lady Gaga Experience",
     description,
     url: "/",
-    images: [{ url: "/icon-512.png", width: 512, height: 512, alt: "GAGAFLIX" }],
+    images: [{ url: "/api/og", width: 1200, height: 630, alt: "GAGAFLIX" }],
   },
-  twitter: { card: "summary_large_image" },
+  twitter: {
+    card: "summary_large_image",
+    images: ["/api/og"],
+  },
   manifest: "/manifest.webmanifest",
   // Makes the iOS home-screen shortcut open full-screen and show just "GAGAFLIX".
   appleWebApp: {

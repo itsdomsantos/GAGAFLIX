@@ -110,6 +110,8 @@ jobs:
           CUSTOM_SUMMARY: ${{ inputs.custom_summary }}
           CUSTOM_MODE: ${{ inputs.custom_mode }}
           CUSTOM_VO_START: ${{ inputs.custom_vo_start }}
+          NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${{ secrets.NEXT_PUBLIC_VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
