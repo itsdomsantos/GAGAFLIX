@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { autoThumbnail, youtubeId } from "@/lib/player";
@@ -27,6 +28,7 @@ export default function MusicPlayer({ docked = false }: { docked?: boolean }) {
   const [tracks, setTracks] = useState<Track[]>([]);
   const [current, setCurrent] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [shuffle, setShuffle] = useState(false);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
 
@@ -34,8 +36,10 @@ export default function MusicPlayer({ docked = false }: { docked?: boolean }) {
   const playerRef = useRef<any>(null);
   const tracksRef = useRef<Track[]>([]);
   const currentRef = useRef<number | null>(null);
+  const shuffleRef = useRef(false);
   tracksRef.current = tracks;
   currentRef.current = current;
+  shuffleRef.current = shuffle;
 
   // Build the track list from Music Videos (YouTube sources only), grouped and
   // ordered by album (the site's eras).
@@ -114,7 +118,15 @@ export default function MusicPlayer({ docked = false }: { docked?: boolean }) {
             else if (e.data === YT.PlayerState.ENDED) {
               const t = tracksRef.current;
               const c = currentRef.current;
-              if (c != null && t.length > 0) playAt((c + 1) % t.length);
+              if (c != null && t.length > 0) {
+                if (shuffleRef.current && t.length > 1) {
+                  let next = Math.floor(Math.random() * t.length);
+                  if (next === c) next = (c + 1) % t.length;
+                  playAt(next);
+                } else {
+                  playAt((c + 1) % t.length);
+                }
+              }
             }
           },
         },
@@ -178,6 +190,12 @@ export default function MusicPlayer({ docked = false }: { docked?: boolean }) {
       const t = tracksRef.current;
       const c = currentRef.current;
       if (t.length === 0) return;
+      if (shuffleRef.current && delta > 0 && t.length > 1) {
+        let next = Math.floor(Math.random() * t.length);
+        if (next === c) next = ((c ?? 0) + 1) % t.length;
+        playAt(next);
+        return;
+      }
       const base = c ?? 0;
       playAt((base + delta + t.length) % t.length);
     },
@@ -185,6 +203,26 @@ export default function MusicPlayer({ docked = false }: { docked?: boolean }) {
   );
 
   const track = current != null ? tracks[current] : null;
+
+  // Media Session API: show track info & controls on mobile lock screens / Bluetooth headsets
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator) || !track) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: track.title,
+        artist: "Lady Gaga",
+        album: track.album ?? "GAGAFLIX Radio",
+        artwork: track.cover ? [{ src: track.cover, sizes: "512x512" }] : [],
+      });
+      navigator.mediaSession.playbackState = playing ? "playing" : "paused";
+      navigator.mediaSession.setActionHandler("play", toggle);
+      navigator.mediaSession.setActionHandler("pause", toggle);
+      navigator.mediaSession.setActionHandler("previoustrack", () => step(-1));
+      navigator.mediaSession.setActionHandler("nexttrack", () => step(1));
+    } catch {
+      /* ignore unsupported browsers */
+    }
+  }, [track, playing, toggle, step]);
 
   // Group tracks by album (era), keeping each track's flat index for playback,
   // and apply the search filter.
@@ -270,36 +308,62 @@ export default function MusicPlayer({ docked = false }: { docked?: boolean }) {
               </header>
 
               {track && (
-                <div className="flex items-center gap-3 border-b border-line px-4 py-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{track.title}</p>
-                    <p className="text-xs text-muted">{track.year ?? "Music video"}</p>
+                <div className="border-b border-line px-4 py-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{track.title}</p>
+                      <p className="text-xs text-muted">{track.year ?? "Music video"}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShuffle((s) => !s)}
+                      aria-label={shuffle ? "Disable shuffle" : "Enable shuffle"}
+                      title={shuffle ? "Shuffle on" : "Shuffle off"}
+                      className={`rounded-md p-1.5 text-xs transition-colors ${
+                        shuffle ? "bg-accent/20 text-accent" : "text-muted hover:text-text"
+                      }`}
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <polyline points="16 3 21 3 21 8" />
+                        <line x1="4" y1="20" x2="21" y2="3" />
+                        <polyline points="21 16 21 21 16 21" />
+                        <line x1="15" y1="15" x2="21" y2="21" />
+                        <line x1="4" y1="4" x2="9" y2="9" />
+                      </svg>
+                    </button>
+                    <button onClick={() => step(-1)} aria-label="Previous" className="text-muted transition-colors hover:text-text">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M7 6h2v12H7zM20 6v12l-9-6z" />
+                      </svg>
+                    </button>
+                    <button
+                      onClick={toggle}
+                      aria-label={playing ? "Pause" : "Play"}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-black transition-transform hover:scale-105"
+                    >
+                      {playing ? (
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <path d="M7 5h4v14H7zM13 5h4v14h-4z" />
+                        </svg>
+                      ) : (
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <path d="M8 5v14l11-7L8 5Z" />
+                        </svg>
+                      )}
+                    </button>
+                    <button onClick={() => step(1)} aria-label="Next" className="text-muted transition-colors hover:text-text">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M15 6h2v12h-2zM4 6v12l9-6z" />
+                      </svg>
+                    </button>
                   </div>
-                  <button onClick={() => step(-1)} aria-label="Previous" className="text-muted transition-colors hover:text-text">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                      <path d="M7 6h2v12H7zM20 6v12l-9-6z" />
-                    </svg>
-                  </button>
-                  <button
-                    onClick={toggle}
-                    aria-label={playing ? "Pause" : "Play"}
-                    className="flex h-10 w-10 items-center justify-center rounded-full bg-accent text-black transition-transform hover:scale-105"
+                  <Link
+                    href={`/watch/${track.id}`}
+                    onClick={() => setOpen(false)}
+                    className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline"
                   >
-                    {playing ? (
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                        <path d="M7 5h4v14H7zM13 5h4v14h-4z" />
-                      </svg>
-                    ) : (
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                        <path d="M8 5v14l11-7L8 5Z" />
-                      </svg>
-                    )}
-                  </button>
-                  <button onClick={() => step(1)} aria-label="Next" className="text-muted transition-colors hover:text-text">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                      <path d="M15 6h2v12h-2zM4 6v12l9-6z" />
-                    </svg>
-                  </button>
+                    Watch music video ↗
+                  </Link>
                 </div>
               )}
 

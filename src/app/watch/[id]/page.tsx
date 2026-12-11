@@ -1,13 +1,10 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import BackButton from "@/components/BackButton";
 import EraTheme from "@/components/EraTheme";
-import Player from "@/components/Player";
 import Row from "@/components/Row";
-import WatchLibraryControls from "@/components/WatchLibraryControls";
-import { getEras, getVideo, getVideos } from "@/lib/data";
+import WatchStage, { type SetlistNavItem } from "@/components/WatchStage";
+import { getEras, getSetlist, getTour, getVideo, getVideos } from "@/lib/data";
 import { heroThumbnail, parseSource } from "@/lib/player";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 import { VIDEO_TYPE_LABELS, type Era, type Video } from "@/lib/types";
@@ -96,6 +93,30 @@ export default async function WatchPage({
   const era = video.era_slug ? eras.find((e) => e.slug === video.era_slug) ?? null : null;
   const accents = Object.fromEntries(eras.map((e) => [e.slug, e.accent]));
 
+  // If this video belongs to a Tour, load its setlist so viewers get Prev/Next continuity!
+  const tour = video.tour_slug ? await getTour(video.tour_slug) : null;
+  let prevSong: SetlistNavItem | null = null;
+  let nextSong: SetlistNavItem | null = null;
+  if (tour) {
+    const setlist = await getSetlist(tour.slug);
+    const playable = setlist.filter((s): s is typeof s & { video_id: string } => Boolean(s.video_id));
+    const idx = playable.findIndex((s) => s.video_id === video.id);
+    if (idx > 0) {
+      prevSong = {
+        song: playable[idx - 1].song,
+        position: playable[idx - 1].position,
+        videoId: playable[idx - 1].video_id,
+      };
+    }
+    if (idx >= 0 && idx < playable.length - 1) {
+      nextSong = {
+        song: playable[idx + 1].song,
+        position: playable[idx + 1].position,
+        videoId: playable[idx + 1].video_id,
+      };
+    }
+  }
+
   const related = videos
     .filter(
       (v) =>
@@ -110,37 +131,15 @@ export default async function WatchPage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: videoJsonLd(video, era) }}
       />
-      {era && <EraTheme accent={era.accent} />}
+      {(tour || era) && <EraTheme accent={tour?.accent ?? era!.accent} />}
 
-      <div className="mx-auto max-w-5xl px-4 sm:px-6">
-        <BackButton />
-        <Player url={video.url} title={video.title} />
-
-        <div className="mt-6 flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h1 className="font-display text-4xl chrome-text sm:text-5xl [text-wrap:balance]">
-              {video.title}
-            </h1>
-            <p className="mt-2 text-sm text-muted">
-              {VIDEO_TYPE_LABELS[video.type]}
-              {video.event ? ` · ${video.event}` : ""}
-              {video.date ? ` · ${video.date}` : ""}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <WatchLibraryControls videoId={video.id} />
-            {era && (
-              <Link
-                href={`/eras/${era.slug}`}
-                className="rounded-full border border-line px-4 py-2 text-sm transition-colors hover:border-era"
-                style={{ color: era.accent }}
-              >
-                {era.name} Era →
-              </Link>
-            )}
-          </div>
-        </div>
-      </div>
+      <WatchStage
+        video={video}
+        era={era}
+        tour={tour}
+        prevSong={prevSong}
+        nextSong={nextSong}
+      />
 
       <Row title="You'll also love" videos={related} accents={accents} />
     </div>

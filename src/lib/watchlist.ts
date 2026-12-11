@@ -49,6 +49,14 @@ export function toggleMyList(id: string): boolean {
   return !exists;
 }
 
+export function removeFromMyList(id: string) {
+  const next = getMyListIds().filter((x) => x !== id);
+  try {
+    localStorage.setItem(LIST_KEY, JSON.stringify(next));
+  } catch {}
+  emit();
+}
+
 export function getContinueWatching(): ContinueEntry[] {
   if (typeof window === "undefined") return [];
   try {
@@ -59,10 +67,21 @@ export function getContinueWatching(): ContinueEntry[] {
   }
 }
 
+export function removeContinueWatching(id: string) {
+  const next = getContinueWatching().filter((e) => e.id !== id);
+  try {
+    localStorage.setItem(WATCH_KEY, JSON.stringify(next));
+  } catch {}
+  emit();
+}
+
 export function recordWatchProgress(id: string, progress = 25) {
   if (typeof window === "undefined" || !id) return;
+  const existing = getContinueWatching().find((e) => e.id === id);
+  const clamped = Math.max(5, Math.min(98, Math.round(progress)));
+  const finalProgress = existing ? Math.max(existing.progress, clamped) : clamped;
   const cur = getContinueWatching().filter((e) => e.id !== id);
-  const next: ContinueEntry[] = [{ id, updatedAt: Date.now(), progress: Math.max(8, Math.min(95, Math.round(progress))) }, ...cur].slice(0, 12);
+  const next: ContinueEntry[] = [{ id, updatedAt: Date.now(), progress: finalProgress }, ...cur].slice(0, 12);
   try {
     localStorage.setItem(WATCH_KEY, JSON.stringify(next));
   } catch {}
