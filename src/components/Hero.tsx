@@ -90,7 +90,15 @@ export default function Hero({
     };
   }, []);
 
-  // Smart YouTube autoplay preview: auto-detects video duration so short MVs never fail to start!
+  // Smart YouTube autoplay preview: respects custom hero_start_seconds when set,
+  // otherwise auto-detects duration safely (even if getDuration() is 0 onReady).
+  const customStart =
+    typeof curVideo.hero_start_seconds === "number" &&
+    Number.isFinite(curVideo.hero_start_seconds) &&
+    curVideo.hero_start_seconds >= 0
+      ? Math.floor(curVideo.hero_start_seconds)
+      : null;
+
   useEffect(() => {
     setRevealed(false);
     setMuted(true);
@@ -101,7 +109,14 @@ export default function Hero({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let player: any;
     let iv: ReturnType<typeof setInterval> | undefined;
-    let startSec = 0;
+    let startSec = customStart ?? 0;
+    let startResolved = customStart !== null;
+
+    const computeSmartStart = (dur: number) => {
+      if (dur > 2400) return Math.min(1625, Math.floor(dur * 0.32));
+      if (dur > 90) return Math.floor(dur * 0.25);
+      return 0;
+    };
 
     loadYouTubeAPI().then((YT) => {
       if (!alive || !document.getElementById("hero-yt")) return;
@@ -119,15 +134,20 @@ export default function Hero({
           fs: 0,
           disablekb: 1,
           iv_load_policy: 3,
+          ...(customStart !== null && customStart > 0 ? { start: customStart } : {}),
         },
         events: {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           onReady: (e: any) => {
             try {
               const dur = Number(e.target.getDuration?.() ?? 0);
-              if (dur > 2400) startSec = Math.min(1625, Math.floor(dur * 0.32));
-              else if (dur > 90) startSec = Math.floor(dur * 0.25);
-              else startSec = 0;
+              if (customStart !== null) {
+                startSec = dur > 0 ? Math.min(customStart, Math.max(0, Math.floor(dur - 8))) : customStart;
+                startResolved = true;
+              } else if (dur > 0) {
+                startSec = computeSmartStart(dur);
+                startResolved = true;
+              }
               e.target.mute();
               if (startSec > 0) e.target.seekTo(startSec, true);
               e.target.playVideo();
@@ -137,6 +157,18 @@ export default function Hero({
           },
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           onStateChange: (e: any) => {
+            if (e.data === YT.PlayerState.PLAYING && !startResolved) {
+              try {
+                const dur = Number(e.target.getDuration?.() ?? 0);
+                if (dur > 0) {
+                  startSec = computeSmartStart(dur);
+                  startResolved = true;
+                  if (startSec > 0) e.target.seekTo(startSec, true);
+                }
+              } catch {
+                /* ignore */
+              }
+            }
             if (e.data === YT.PlayerState.ENDED) {
               try {
                 e.target.seekTo(startSec, true);
@@ -155,11 +187,11 @@ export default function Hero({
         try {
           const t = player?.getCurrentTime ? player.getCurrentTime() : 0;
           const state = player?.getPlayerState ? player.getPlayerState() : -1;
-          if (state === YT.PlayerState.PLAYING && t >= startSec && t > lastT + 0.05) {
+          if (state === YT.PlayerState.PLAYING && t >= Math.max(0, startSec - 1) && t > lastT + 0.05) {
             setRevealed(true);
           }
           lastT = t;
-          if (t >= startSec + LOOP_SECONDS) player.seekTo(startSec, true);
+          if (startResolved && t >= startSec + LOOP_SECONDS) player.seekTo(startSec, true);
         } catch {
           /* ignore */
         }
@@ -177,13 +209,30 @@ export default function Hero({
       }
       setRevealed(false);
     };
-  }, [yt]);
+  }, [yt, customStart]);
+
+  // Cross-mute: if Gaga Radio or another player starts, mute the Hero preview.
+  useEffect(() => {
+    const onAudio = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== "hero") {
+        try {
+          playerRef.current?.mute?.();
+        } catch {
+          /* ignore */
+        }
+        setMuted(true);
+      }
+    };
+    window.addEventListener("gf:audio", onAudio);
+    return () => window.removeEventListener("gf:audio", onAudio);
+  }, []);
 
   function toggleSound() {
     const p = playerRef.current;
     if (!p) return;
     try {
       if (muted) {
+        window.dispatchEvent(new CustomEvent("gf:audio", { detail: "hero" }));
         p.unMute();
         p.setVolume?.(70);
         setMuted(false);

@@ -63,7 +63,7 @@ function renderInline(text: string, prefix = "") {
   return nodes;
 }
 
-export default function ChatBot() {
+export default function ChatBot({ docked = false }: { docked?: boolean }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Msg[]>([]);
@@ -144,7 +144,9 @@ export default function ChatBot() {
           });
         }}
         aria-label={open ? "Close chat" : "Open chat"}
-        className="fixed bottom-20 right-4 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-accent text-black shadow-[0_0_24px_-4px_var(--accent)] transition-transform hover:scale-105 md:bottom-6 md:right-6 md:h-13 md:w-13"
+        className={`${
+          docked ? "" : "fixed bottom-20 right-4 z-50 md:bottom-6 md:right-6 "
+        }flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-accent text-black shadow-[0_0_24px_-4px_var(--accent)] transition-transform hover:scale-105 md:h-13 md:w-13`}
       >
         {open ? (
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">

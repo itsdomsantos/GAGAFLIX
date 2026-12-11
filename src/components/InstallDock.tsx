@@ -32,7 +32,7 @@ function DownloadIcon() {
  * findable without ever nagging. Android taps open the native install prompt;
  * iOS taps open the manual Share → "Add to Home Screen" instructions.
  */
-export default function InstallDock() {
+export default function InstallDock({ docked = false }: { docked?: boolean }) {
   const pathname = usePathname();
   const [, force] = useState(0);
   const [phase, setPhase] = useState<"expanded" | "collapsed" | null>(null);
@@ -92,7 +92,7 @@ export default function InstallDock() {
 
   return (
     <>
-      <div className="fixed bottom-[5.375rem] right-[9.5rem] z-50 md:bottom-[1.875rem] md:right-[10rem]">
+      <div className={docked ? "shrink-0" : "fixed bottom-[5.375rem] right-[9.5rem] z-50 md:bottom-[1.875rem] md:right-[10rem]"}>
         {phase === "expanded" ? (
           <div className="a2hs-in flex h-11 items-center gap-1 rounded-full border border-line bg-surface/95 pl-3 pr-1 shadow-[0_6px_24px_-8px_rgba(0,0,0,0.7)] backdrop-blur">
             <button

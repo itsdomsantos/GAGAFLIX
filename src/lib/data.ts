@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { cache } from "react";
 import { seedEras, seedSetlist, seedTimeline, seedTours, seedVideos } from "./seed";
 import { getServerClient, hasSupabase } from "./supabase";
 import type { Era, Movie, TimelineMoment, Tour, TourSong, Video } from "./types";
@@ -42,7 +43,7 @@ async function fromSupabase<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
   }
 }
 
-export async function getEras(): Promise<Era[]> {
+export const getEras = cache(async (): Promise<Era[]> => {
   if (!hasSupabase) return withLocalArt(seedEras);
   const eras = await fromSupabase(async () => {
     const { data, error } = await getServerClient()
@@ -53,14 +54,14 @@ export async function getEras(): Promise<Era[]> {
     return (data as Era[]) ?? [];
   }, seedEras);
   return withLocalArt(eras);
-}
+});
 
 export async function getEra(slug: string): Promise<Era | null> {
   const eras = await getEras();
   return eras.find((e) => e.slug === slug) ?? null;
 }
 
-export async function getVideos(): Promise<Video[]> {
+export const getVideos = cache(async (): Promise<Video[]> => {
   if (!hasSupabase) return seedVideos;
   return fromSupabase(async () => {
     const { data, error } = await getServerClient()
@@ -71,7 +72,7 @@ export async function getVideos(): Promise<Video[]> {
     // Hide videos the link checker flagged as gone (pending review in /admin/alerts).
     return ((data as Video[]) ?? []).filter((v) => !v.unavailable_since);
   }, seedVideos);
-}
+});
 
 export async function getVideo(id: string): Promise<Video | null> {
   const videos = await getVideos();
@@ -144,7 +145,7 @@ export async function getTopVideos(limit = 10): Promise<Video[]> {
   return ranked.slice(0, limit);
 }
 
-export async function getTimeline(): Promise<TimelineMoment[]> {
+export const getTimeline = cache(async (): Promise<TimelineMoment[]> => {
   if (!hasSupabase) return sortMoments(seedTimeline);
   return fromSupabase(async () => {
     const { data, error } = await getServerClient()
@@ -154,7 +155,7 @@ export async function getTimeline(): Promise<TimelineMoment[]> {
     if (error) throw error;
     return (data as TimelineMoment[]) ?? [];
   }, sortMoments(seedTimeline));
-}
+});
 
 function sortMoments(moments: TimelineMoment[]): TimelineMoment[] {
   return [...moments].sort((a, b) => a.date.localeCompare(b.date));
@@ -164,7 +165,7 @@ function sortMoments(moments: TimelineMoment[]): TimelineMoment[] {
  * Nav pages the owner has hidden (returns their keys, e.g. ["tours","news"]).
  * Stored under the "nav" key of site_settings; defaults to none hidden.
  */
-export async function getHiddenPages(): Promise<string[]> {
+export const getHiddenPages = cache(async (): Promise<string[]> => {
   if (!hasSupabase) return [];
   return fromSupabase(async () => {
     const { data, error } = await getServerClient()
@@ -176,9 +177,9 @@ export async function getHiddenPages(): Promise<string[]> {
     const hidden = (data?.value as { hidden?: string[] } | null)?.hidden;
     return Array.isArray(hidden) ? hidden : [];
   }, []);
-}
+});
 
-export async function getTours(): Promise<Tour[]> {
+export const getTours = cache(async (): Promise<Tour[]> => {
   if (!hasSupabase) return seedTours;
   return fromSupabase(async () => {
     const { data, error } = await getServerClient()
@@ -188,7 +189,7 @@ export async function getTours(): Promise<Tour[]> {
     if (error) throw error;
     return ((data as Tour[]) ?? []).map((t) => ({ ...t, stats: t.stats ?? [] }));
   }, seedTours);
-}
+});
 
 export async function getTour(slug: string): Promise<Tour | null> {
   const tours = await getTours();
@@ -212,7 +213,7 @@ export async function getSetlist(tourSlug: string): Promise<TourSong[]> {
 }
 
 /** Movie poster cards linking out to streaming services (empty until you add some in /admin). */
-export async function getMovies(): Promise<Movie[]> {
+export const getMovies = cache(async (): Promise<Movie[]> => {
   if (!hasSupabase) return [];
   return fromSupabase(async () => {
     const { data, error } = await getServerClient()
@@ -223,4 +224,4 @@ export async function getMovies(): Promise<Movie[]> {
     if (error) throw error;
     return (data as Movie[]) ?? [];
   }, []);
-}
+});

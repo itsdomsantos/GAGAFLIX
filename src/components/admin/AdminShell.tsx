@@ -15,18 +15,18 @@ export const btnGhostCls =
   "inline-flex items-center gap-2 rounded-md border border-line px-4 py-2 text-sm transition-colors hover:border-accent";
 
 const nav = [
-  { href: "/admin", label: "Dashboard" },
-  { href: "/admin/automation", label: "Automation", badgeKey: "social" as const },
-  { href: "/admin/alerts", label: "Alerts", badgeKey: "broken" as const },
+  { href: "/admin", label: "Painel" },
+  { href: "/admin/automation", label: "Automação", badgeKey: "social" as const },
+  { href: "/admin/alerts", label: "Alertas", badgeKey: "broken" as const },
   { href: "/admin/inbox", label: "Inbox", badgeKey: "inbox" as const },
-  { href: "/admin/videos", label: "Videos" },
-  { href: "/admin/movies", label: "Movies" },
-  { href: "/admin/import", label: "Import" },
+  { href: "/admin/videos", label: "Vídeos" },
+  { href: "/admin/movies", label: "Filmes" },
+  { href: "/admin/import", label: "Importar" },
   { href: "/admin/eras", label: "Eras" },
   { href: "/admin/tours", label: "Tours" },
   { href: "/admin/timeline", label: "Timeline" },
-  { href: "/admin/stats", label: "Stats" },
-  { href: "/admin/pages", label: "Pages" },
+  { href: "/admin/stats", label: "Estatísticas" },
+  { href: "/admin/pages", label: "Páginas" },
 ];
 
 export default function AdminShell({ children }: { children: React.ReactNode }) {
@@ -69,7 +69,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   if (checking) {
     return (
       <div className="flex min-h-screen items-center justify-center text-muted">
-        Checking session…
+        A verificar sessão…
       </div>
     );
   }
@@ -118,7 +118,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             onClick={() => getBrowserClient().auth.signOut()}
             className="shrink-0 text-sm text-muted transition-colors hover:text-accent"
           >
-            Sign out
+            Sair
           </button>
         </div>
       </div>
@@ -158,14 +158,14 @@ function LoginCard() {
     setBusy(true);
     setError(null);
     const { error } = await getBrowserClient().auth.signInWithPassword({ email, password });
-    if (error) setError("Sign in failed — check your email and password.");
+    if (error) setError("Falha ao entrar — verifica o email e a palavra-passe.");
     setBusy(false);
   }
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4">
       <form onSubmit={onSubmit} className="w-full max-w-sm rounded-lg border border-line bg-surface p-8">
-        <h1 className="font-display text-3xl chrome-text">Admin sign in</h1>
+        <h1 className="font-display text-3xl chrome-text">Entrar no Admin</h1>
         <div className="mt-6">
           <label htmlFor="email" className={labelCls}>
             Email
@@ -182,7 +182,7 @@ function LoginCard() {
         </div>
         <div className="mt-4">
           <label htmlFor="password" className={labelCls}>
-            Password
+            Palavra-passe
           </label>
           <input
             id="password"
@@ -196,7 +196,7 @@ function LoginCard() {
         </div>
         {error && <p className="mt-4 text-sm text-accent">{error}</p>}
         <button type="submit" disabled={busy} className={`${btnCls} mt-6 w-full justify-center`}>
-          {busy ? "Signing in…" : "Sign in"}
+          {busy ? "A entrar…" : "Entrar"}
         </button>
       </form>
     </div>

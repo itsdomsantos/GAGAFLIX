@@ -34,6 +34,8 @@ create table if not exists public.videos (
   -- The single big homepage hero banner. At most one video should be true;
   -- the admin clears it on every other video when you pick a new hero.
   is_hero       boolean not null default false,
+  -- Optional custom start offset (in seconds) for the homepage Hero background preview.
+  hero_start_seconds integer,
   -- Link health (filled by the /api/health checker). unavailable_since being
   -- set means the video is hidden from the public site and waiting for review
   -- on /admin/alerts. Nothing is ever auto-deleted.

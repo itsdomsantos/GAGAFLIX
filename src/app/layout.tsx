@@ -3,12 +3,10 @@ import { Archivo, Metal_Mania } from "next/font/google";
 import "./globals.css";
 import Header from "@/components/Header";
 import BottomBar from "@/components/BottomBar";
-import InstallDock from "@/components/InstallDock";
+import FloatingDock from "@/components/FloatingDock";
 import KeyboardShortcuts from "@/components/KeyboardShortcuts";
-import ChatBot from "@/components/ChatBot";
 import EraTransition from "@/components/EraTransition";
 import Analytics from "@/components/Analytics";
-import MusicPlayer from "@/components/MusicPlayer";
 import { getHiddenPages } from "@/lib/data";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 
@@ -105,9 +103,7 @@ export default async function RootLayout({
           </div>
         </footer>
         <BottomBar hidden={hidden} />
-        <InstallDock />
-        <ChatBot />
-        <MusicPlayer />
+        <FloatingDock />
         <EraTransition />
         <Analytics />
       </body>

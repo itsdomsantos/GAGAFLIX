@@ -77,7 +77,10 @@ export default function BottomBar({ hidden = [] }: { hidden?: string[] }) {
   return (
     <nav className="fixed inset-x-0 bottom-0 z-50 flex border-t border-line bg-bg/85 backdrop-blur-xl md:hidden">
       {visible.map((item) => {
-        const active = pathname === item.href;
+        const active =
+          item.href === "/"
+            ? pathname === "/"
+            : pathname === item.href || pathname.startsWith(`${item.href}/`);
         return (
           <Link
             key={item.href}

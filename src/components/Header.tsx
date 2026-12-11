@@ -40,17 +40,23 @@ export default function Header({ hidden = [] }: { hidden?: string[] }) {
         </Link>
 
         <nav className="hidden items-center gap-6 text-sm md:flex">
-          {visible.map((l) => (
-            <Link
-              key={l.href}
-              href={l.href}
-              className={`transition-colors hover:text-text ${
-                pathname === l.href ? "text-text" : "text-muted"
-              }`}
-            >
-              {l.label}
-            </Link>
-          ))}
+          {visible.map((l) => {
+            const active =
+              l.href === "/"
+                ? pathname === "/"
+                : pathname === l.href || pathname.startsWith(`${l.href}/`);
+            return (
+              <Link
+                key={l.href}
+                href={l.href}
+                className={`transition-colors hover:text-text ${
+                  active ? "font-medium text-text" : "text-muted"
+                }`}
+              >
+                {l.label}
+              </Link>
+            );
+          })}
         </nav>
 
         <div className="ml-auto flex items-center gap-2">

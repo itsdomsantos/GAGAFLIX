@@ -26,6 +26,8 @@ export interface Video {
   featured: boolean;
   /** The single video shown as the big homepage hero banner. At most one is true. */
   is_hero: boolean;
+  /** Optional custom start offset in seconds for the homepage Hero background preview. */
+  hero_start_seconds?: number | null;
   /** Optional link to a concert tour (the setlist references videos by id). */
   tour_slug: string | null;
   /** Set when the link checker found the source gone — hidden from the public site, pending review. */

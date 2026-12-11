@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { autoThumbnail, youtubeId } from "@/lib/player";
 import { seedEras, seedVideos } from "@/lib/seed";
 import { getBrowserClient, hasSupabase } from "@/lib/supabase";
+import { loadYouTubeAPI } from "@/lib/youtube";
 import type { Era, Video } from "@/lib/types";
 
 interface Track {
@@ -16,38 +17,12 @@ interface Track {
   album: string | null;
 }
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-declare global {
-  interface Window {
-    YT?: any;
-    onYouTubeIframeAPIReady?: () => void;
-  }
-}
-
-/** Loads the YouTube IFrame API once and resolves with window.YT. */
-function loadYT(): Promise<any> {
-  return new Promise((resolve) => {
-    if (window.YT?.Player) return resolve(window.YT);
-    if (!document.getElementById("gf-yt-api")) {
-      const tag = document.createElement("script");
-      tag.id = "gf-yt-api";
-      tag.src = "https://www.youtube.com/iframe_api";
-      document.body.appendChild(tag);
-    }
-    const prev = window.onYouTubeIframeAPIReady;
-    window.onYouTubeIframeAPIReady = () => {
-      prev?.();
-      resolve(window.YT);
-    };
-  });
-}
-
 /**
  * Floating music player. Plays the audio of the site's Music Videos (YouTube
  * only) through a hidden player, and shows a spinning vinyl with the track's
  * cover in the centre. Keeps playing while the visitor browses the site.
  */
-export default function MusicPlayer() {
+export default function MusicPlayer({ docked = false }: { docked?: boolean }) {
   const pathname = usePathname();
   const [tracks, setTracks] = useState<Track[]>([]);
   const [current, setCurrent] = useState<number | null>(null);
@@ -55,6 +30,7 @@ export default function MusicPlayer() {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const playerRef = useRef<any>(null);
   const tracksRef = useRef<Track[]>([]);
   const currentRef = useRef<number | null>(null);
@@ -113,6 +89,7 @@ export default function MusicPlayer() {
   const playAt = useCallback((i: number) => {
     const t = tracksRef.current;
     if (!t[i] || !playerRef.current?.loadVideoById) return;
+    window.dispatchEvent(new CustomEvent("gf:audio", { detail: "music" }));
     setCurrent(i);
     setOpen(true);
     playerRef.current.loadVideoById(t[i].ytId);
@@ -121,16 +98,19 @@ export default function MusicPlayer() {
   // Create the hidden YouTube player once the API is ready.
   useEffect(() => {
     let alive = true;
-    loadYT().then((YT) => {
+    loadYouTubeAPI().then((YT) => {
       if (!alive) return;
       playerRef.current = new YT.Player("gf-yt-audio", {
         height: "1",
         width: "1",
         playerVars: { playsinline: 1 },
         events: {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           onStateChange: (e: any) => {
-            if (e.data === YT.PlayerState.PLAYING) setPlaying(true);
-            else if (e.data === YT.PlayerState.PAUSED) setPlaying(false);
+            if (e.data === YT.PlayerState.PLAYING) {
+              setPlaying(true);
+              window.dispatchEvent(new CustomEvent("gf:audio", { detail: "music" }));
+            } else if (e.data === YT.PlayerState.PAUSED) setPlaying(false);
             else if (e.data === YT.PlayerState.ENDED) {
               const t = tracksRef.current;
               const c = currentRef.current;
@@ -160,6 +140,15 @@ export default function MusicPlayer() {
     if (pathname.startsWith("/watch")) pauseMusic();
   }, [pathname, pauseMusic]);
 
+  // Cross-mute: pause music whenever Hero preview or another player claims audio.
+  useEffect(() => {
+    const onAudio = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== "music") pauseMusic();
+    };
+    window.addEventListener("gf:audio", onAudio);
+    return () => window.removeEventListener("gf:audio", onAudio);
+  }, [pauseMusic]);
+
   // Also pause for any native <video>/<audio> that starts playing anywhere.
   useEffect(() => {
     const onPlay = (e: Event) => {
@@ -175,7 +164,10 @@ export default function MusicPlayer() {
     if (!p?.getPlayerState) return;
     try {
       if (p.getPlayerState() === 1) p.pauseVideo();
-      else p.playVideo();
+      else {
+        window.dispatchEvent(new CustomEvent("gf:audio", { detail: "music" }));
+        p.playVideo();
+      }
     } catch {
       /* player not ready */
     }
@@ -243,7 +235,9 @@ export default function MusicPlayer() {
               });
             }}
             aria-label={open ? "Close music" : "Open music"}
-            className="fixed bottom-20 right-[4.5rem] z-50 flex h-12 w-12 items-center justify-center rounded-full bg-accent text-black shadow-[0_0_24px_-4px_var(--accent)] transition-transform hover:scale-105 md:bottom-6 md:right-[5.25rem] md:h-13 md:w-13"
+            className={`${
+              docked ? "" : "fixed bottom-20 right-[4.5rem] z-50 md:bottom-6 md:right-[5.25rem] "
+            }flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-accent text-black shadow-[0_0_24px_-4px_var(--accent)] transition-transform hover:scale-105 md:h-13 md:w-13`}
           >
             {track ? (
               <Vinyl cover={track.cover} playing={playing} size={48} />
