@@ -1,9 +1,12 @@
 import { getBrowserClient } from "./supabase";
 
-export type AutomationAction = "catalog" | "live-reel" | "news-reel" | "top5-reel" | "news" | "extra" | "reel" | "insights" | "trailer";
+export type AutomationAction = "catalog" | "live-reel" | "news-reel" | "top5-reel" | "custom-reel" | "news" | "extra" | "reel" | "insights" | "trailer";
 
 /** Calls /api/admin/automation with the admin's session token. */
-export async function automationApi(method: "GET" | "POST", body?: { action: AutomationAction; test: boolean }) {
+export async function automationApi(
+  method: "GET" | "POST",
+  body?: { action: AutomationAction; test: boolean; inputs?: Record<string, string> },
+) {
   const { data } = await getBrowserClient().auth.getSession();
   const res = await fetch("/api/admin/automation", {
     method,

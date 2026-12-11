@@ -20,12 +20,32 @@ on:
       slot:
         description: "What to generate into the /admin/automation approval queue"
         type: choice
-        options: [news-reel, live-reel, top5-reel, news, extra, today, new, vault, era, reel]
+        options: [news-reel, live-reel, top5-reel, custom-reel, news, extra, today, new, vault, era, reel]
         default: news-reel
       dry_run:
         description: "Test run: render only (do not stage to /admin queue)"
         type: boolean
         default: false
+      custom_video_url:
+        description: "Uploaded video URL (used when slot=custom-reel)"
+        type: string
+        required: false
+        default: ""
+      custom_title:
+        description: "Headline / topic for custom-reel"
+        type: string
+        required: false
+        default: ""
+      custom_summary:
+        description: "Optional news notes / summary for Gemini script"
+        type: string
+        required: false
+        default: ""
+      custom_mode:
+        description: "narrated (Sarah VO + captions) or original (keep clip audio)"
+        type: string
+        required: false
+        default: "narrated"
 
 permissions:
   contents: read
@@ -80,6 +100,10 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
           YT_COOKIES: ${{ secrets.YT_COOKIES }}
+          CUSTOM_VIDEO_URL: ${{ inputs.custom_video_url }}
+          CUSTOM_TITLE: ${{ inputs.custom_title }}
+          CUSTOM_SUMMARY: ${{ inputs.custom_summary }}
+          CUSTOM_MODE: ${{ inputs.custom_mode }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -30,12 +30,16 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   if (!(await isAdmin(request))) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   if (!hasGithubToken()) return notConfigured();
-  const body = (await request.json().catch(() => ({}))) as { action?: string; test?: boolean };
+  const body = (await request.json().catch(() => ({}))) as {
+    action?: string;
+    test?: boolean;
+    inputs?: Record<string, string>;
+  };
   if (!body.action || !(body.action in AUTOMATIONS)) {
     return NextResponse.json({ ok: false, error: "unknown action" }, { status: 400 });
   }
   try {
-    await dispatch(body.action as AutomationKey, Boolean(body.test));
+    await dispatch(body.action as AutomationKey, Boolean(body.test), body.inputs);
     return NextResponse.json({ ok: true });
   } catch (err) {
     return NextResponse.json({ ok: false, error: (err as Error).message }, { status: 502 });

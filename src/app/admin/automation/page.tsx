@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { btnCls, btnGhostCls } from "@/components/admin/AdminShell";
+import { btnCls, btnGhostCls, inputCls, labelCls } from "@/components/admin/AdminShell";
 import { automationApi, type AutomationAction, type Run } from "@/lib/automation-client";
 import { getBrowserClient } from "@/lib/supabase";
 
@@ -75,6 +75,55 @@ export default function AdminAutomation() {
   const [captions, setCaptions] = useState<Record<string, string>>({});
   const [queueBusy, setQueueBusy] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [customFile, setCustomFile] = useState<File | null>(null);
+  const [customTitle, setCustomTitle] = useState("");
+  const [customSummary, setCustomSummary] = useState("");
+  const [customMode, setCustomMode] = useState<"narrated" | "original">("narrated");
+  const [uploadingCustom, setUploadingCustom] = useState(false);
+
+  async function submitCustomReel(e: React.FormEvent) {
+    e.preventDefault();
+    if (!customFile || !customTitle.trim()) {
+      setError("Escolhe um ficheiro de vídeo e escreve um título para o Reel.");
+      return;
+    }
+    setUploadingCustom(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const supabase = getBrowserClient();
+      const ext = (customFile.name.split(".").pop() || "mp4").replace(/[^a-zA-Z0-9]/g, "").toLowerCase() || "mp4";
+      const storagePath = `uploads/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
+      const { error: upErr } = await supabase.storage.from("social").upload(storagePath, customFile, {
+        contentType: customFile.type || "video/mp4",
+        upsert: true,
+      });
+      if (upErr) throw new Error(`Upload falhou: ${upErr.message}`);
+      const publicUrl = supabase.storage.from("social").getPublicUrl(storagePath).data.publicUrl;
+
+      const res = await automationApi("POST", {
+        action: "custom-reel",
+        test,
+        inputs: {
+          custom_video_url: publicUrl,
+          custom_title: customTitle.trim(),
+          custom_summary: customSummary.trim(),
+          custom_mode: customMode,
+        },
+      });
+      if (!res.ok) throw new Error(res.error ?? "Falha ao iniciar edição na cloud.");
+
+      setCustomFile(null);
+      setCustomTitle("");
+      setCustomSummary("");
+      setNotice("Vídeo enviado! A editar na cloud — o Reel pronto vai aparecer na Fila de Aprovação acima em ~90 segundos.");
+      setTimeout(() => setTick((n) => n + 1), 4000);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setUploadingCustom(false);
+    }
+  }
 
   async function copyText(key: string, text: string) {
     try {
@@ -414,6 +463,72 @@ export default function AdminAutomation() {
           )}
         </section>
       )}
+
+      {/* Criar Reel com Vídeo Próprio */}
+      <section className="mt-8 rounded-lg border border-accent/35 bg-surface p-5">
+        <h2 className="text-lg font-semibold">📤 Criar Reel com o Meu Vídeo</h2>
+        <p className="mt-1 text-xs text-muted">
+          Envia qualquer vídeo do telemóvel ou PC (ex: notícia, clipe raro, atuação) — a cloud corta sem barras pretas em 9:16,
+          mete o overlay Chrome-Gothic, gera capa 3:4, narração Sarah + legendas (se escolheres Notícia) e cola o outro GAGAFLIX.
+        </p>
+        <form onSubmit={submitCustomReel} className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div>
+            <label htmlFor="custom-video-file" className={labelCls}>Ficheiro de Vídeo (.mp4 / .mov)</label>
+            <input
+              id="custom-video-file"
+              type="file"
+              accept="video/*"
+              onChange={(e) => setCustomFile(e.target.files?.[0] ?? null)}
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <label htmlFor="custom-mode" className={labelCls}>Estilo de Edição</label>
+            <select
+              id="custom-mode"
+              value={customMode}
+              onChange={(e) => setCustomMode(e.target.value as "narrated" | "original")}
+              className={inputCls}
+            >
+              <option value="narrated">🎙️ Notícia / Narrado (Cérebro Gemini + Voz Sarah + Legendas)</option>
+              <option value="original">🎬 Áudio Original (mantém 100% o som do vídeo)</option>
+            </select>
+          </div>
+          <div className="md:col-span-2">
+            <label htmlFor="custom-title" className={labelCls}>Título / Tema da Notícia</label>
+            <input
+              id="custom-title"
+              type="text"
+              required
+              placeholder="Ex: Lady Gaga announces new Mayhem tour dates in Europe"
+              value={customTitle}
+              onChange={(e) => setCustomTitle(e.target.value)}
+              className={inputCls}
+            />
+          </div>
+          <div className="md:col-span-2">
+            <label htmlFor="custom-summary" className={labelCls}>Notas / Factos para a Narração e Legenda (opcional)</label>
+            <textarea
+              id="custom-summary"
+              rows={2}
+              placeholder="Escreve os detalhes principais (em PT ou EN) — o Gemini transforma num guião em inglês para a voz Sarah + legenda IG + YouTube Shorts Pack."
+              value={customSummary}
+              onChange={(e) => setCustomSummary(e.target.value)}
+              className={inputCls}
+            />
+          </div>
+          <div className="md:col-span-2 flex items-center gap-3">
+            <button type="submit" disabled={uploadingCustom || !customFile || !customTitle.trim()} className={btnCls}>
+              {uploadingCustom ? "A enviar vídeo e iniciar edição…" : "✨ Enviar e Gerar Reel (Fila)"}
+            </button>
+            {customFile && (
+              <span className="text-xs text-muted">
+                {customFile.name} ({(customFile.size / 1024 / 1024).toFixed(1)} MB)
+              </span>
+            )}
+          </div>
+        </form>
+      </section>
 
       <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
         {ACTIONS.map((a) => (

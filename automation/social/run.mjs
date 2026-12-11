@@ -28,7 +28,7 @@ import { instagramConfigured, postCarousel, postImage, postReel } from "./instag
 import { enrich, freshNews, newsKey, sameStory, sentences } from "./news.mjs";
 import { openBrowser, renderCards, thumbCandidates } from "./render.mjs";
 import { renderSiteReel } from "./site-reel.mjs";
-import { cleanEditorialTitle, renderNewsReel, renderPerformanceReel, renderTop5Reel } from "./real-reel.mjs";
+import { cleanEditorialTitle, renderCustomVideoReel, renderNewsReel, renderPerformanceReel, renderTop5Reel } from "./real-reel.mjs";
 import {
   buildFallbackShortsPack,
   generateNewsReelCopy,
@@ -851,6 +851,77 @@ async function top5ReelPost(data, state, browser, insights) {
   };
 }
 
+async function customReelPost(data, _state, browser, insights) {
+  const videoUrl = process.env.CUSTOM_VIDEO_URL?.trim();
+  const title = process.env.CUSTOM_TITLE?.trim();
+  const summaryText = process.env.CUSTOM_SUMMARY?.trim() || "";
+  const mode = process.env.CUSTOM_MODE?.trim() === "original" ? "original" : "narrated";
+  if (!videoUrl || !title) {
+    throw new Error("CUSTOM_VIDEO_URL and CUSTOM_TITLE are required for custom-reel.");
+  }
+
+  const found = photoFor(`${title} ${summaryText}`, data, null);
+  const era = found?.era ?? null;
+  const fallbackCaption = [
+    `${title} ${mode === "narrated" ? "📰" : "🖤"}`,
+    ...(summaryText ? ["", summaryText] : []),
+    "",
+    "Every Lady Gaga era, video and moment on GAGAFLIX · link in bio",
+    "",
+    NOTE,
+    "",
+    hashtags("#GagaFlix", mode === "narrated" ? "#GagaNews" : "#LadyGagaLive", era && tagOf(era.name)),
+  ].join("\n");
+
+  const aiCopy =
+    mode === "narrated"
+      ? await generateNewsReelCopy({
+          story: { title, summary: summaryText, outlet: "GAGAFLIX NEWS" },
+          era,
+          insights,
+          fallbackCaption,
+        })
+      : await generatePerformanceCopy({
+          video: { title, event: summaryText || "Exclusive clip", date: today },
+          era,
+          insights,
+          fallbackCaption,
+        });
+
+  const rendered = await renderCustomVideoReel({
+    videoUrl,
+    title,
+    summary: summaryText,
+    mode,
+    headline: aiCopy?.headline ?? undefined,
+    voiceoverScript: mode === "narrated" ? (aiCopy?.voiceoverScript ?? undefined) : undefined,
+    accent: era?.accent || "#E04E20",
+    outDir,
+    browser,
+  });
+
+  const caption = aiCopy?.caption ?? fallbackCaption;
+  const shorts =
+    aiCopy?.shorts ??
+    buildFallbackShortsPack({
+      title: aiCopy?.headline || title,
+      caption,
+      eraName: era?.name,
+      kind: mode === "narrated" ? "news-reel" : "live-reel",
+    });
+
+  const id = await ship({
+    kind: mode === "narrated" ? "news-reel" : "live-reel",
+    title: aiCopy?.headline || title,
+    files: [rendered.cover],
+    video: rendered.video,
+    caption,
+    shorts,
+  });
+
+  return { id, mark: () => {} };
+}
+
 /* ---------------- main ---------------- */
 
 const FORMATS = {
@@ -858,6 +929,7 @@ const FORMATS = {
   "news-reel": newsReelPost,
   "live-reel": liveReelPost,
   "top5-reel": top5ReelPost,
+  "custom-reel": customReelPost,
   today: todayPost,
   new: newPost,
   vault: vaultPost,

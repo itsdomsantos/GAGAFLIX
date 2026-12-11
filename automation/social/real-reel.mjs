@@ -912,3 +912,187 @@ export async function renderTop5Reel({ themeTitle, items = [], headline, voiceov
   await appendOutro(mainClip, finalVideo);
   return { video: finalVideo, cover, mode: "top5-reel", ttsProvider: tts.provider, clipsUsed: normClips.length };
 }
+
+/**
+ * 4. CUSTOM UPLOADED VIDEO REEL (user uploads a raw clip directly from /admin/automation).
+ *    Zero YouTube/yt-dlp dependency! Supports two modes:
+ *      - "narrated": Gemini script + ElevenLabs v3 Sarah voiceover + synced white subtitles +
+ *                    ducked original audio + Chrome-Gothic overlay + 3:4 cover + GAGAFLIX outro
+ *      - "original": Keeps 100% original video audio (-14 LUFS) + Chrome-Gothic overlay +
+ *                    3:4 cover + GAGAFLIX outro
+ */
+export async function renderCustomVideoReel({
+  videoUrl,
+  title,
+  summary,
+  mode = "narrated",
+  headline,
+  voiceoverScript,
+  accent = "#E04E20",
+  outDir,
+  browser,
+}) {
+  mkdirSync(outDir, { recursive: true });
+  const rawPath = join(outDir, "custom-source.mp4");
+  const res = await fetch(videoUrl);
+  if (!res.ok) throw new Error(`Failed to download uploaded video (${res.status}): ${videoUrl}`);
+  writeFileSync(rawPath, Buffer.from(await res.arrayBuffer()));
+
+  const srcDur = await probeDuration(rawPath);
+  if (!srcDur || srcDur < 1) throw new Error("Uploaded video file could not be read by ffprobe.");
+
+  // Check if source video actually has an audio stream (screen recordings/GIFs sometimes don't!)
+  const { stdout: aProbe } = await exec("ffprobe", [
+    "-v", "error",
+    "-select_streams", "a",
+    "-show_entries", "stream=codec_type",
+    "-of", "csv=p=0",
+    rawPath,
+  ]);
+  const hasAudio = Boolean(aProbe.trim());
+
+  const cleanTitle = headline || cleanEditorialTitle(title || "Lady Gaga News");
+  const crop = await detectCropFilter(rawPath, Math.min(2, Math.max(0, srcDur / 3)));
+  const baseVf = [
+    ...(crop ? [crop] : []),
+    "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos",
+    "crop=1080:1920",
+    "fps=30",
+    "setsar=1",
+    "format=yuv420p",
+  ].join(",");
+
+  const isNarrated = mode !== "original";
+  const pill = isNarrated ? "Gaga news" : "Live archive";
+  const metaRight = isNarrated ? "Gagaflix News" : "Gagaflix Exclusive";
+
+  const overlayPng = join(outDir, "overlay.png");
+  await renderReelGraphic(
+    "reel-overlay",
+    {
+      accent,
+      pill,
+      metaRight,
+      title: cleanTitle,
+      footRight: "Watch on gagaflix.com",
+    },
+    overlayPng,
+    browser,
+  );
+
+  let mainClip = join(outDir, "main.mp4");
+  let baseForCover = join(outDir, "base.mp4");
+  let ttsProvider = null;
+
+  if (isNarrated) {
+    const script =
+      voiceoverScript ||
+      [
+        `[excited] ${cleanTitle}.`,
+        summary ? `[curious] ${summary.replace(/\s+/g, " ").trim()}` : "",
+        "[warmly] Watch every Lady Gaga era and moment free on Gagaflix... link in bio.",
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+    const voPath = join(outDir, "voiceover.mp3");
+    const tts = await synthesizeVoiceover(script, voPath);
+    ttsProvider = tts.provider;
+    const voDur = Math.max(8, (await probeDuration(voPath)) + 0.7);
+    const targetDur = Math.min(35, voDur);
+
+    // Loop source video seamlessly if shorter than voiceover, or trim cleanly if longer
+    await runFfmpeg([
+      ...(srcDur < targetDur ? ["-stream_loop", "-1"] : []),
+      "-i", rawPath,
+      "-t", targetDur.toFixed(2),
+      "-vf", baseVf,
+      ...(hasAudio ? ["-af", "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"] : ["-an"]),
+      "-c:v", "libx264",
+      "-preset", "fast",
+      "-crf", "17",
+      ...(hasAudio ? ["-c:a", "aac", "-b:a", "192k"] : []),
+      baseForCover,
+    ]);
+
+    const assPath = writeVoiceoverAss(script, targetDur, join(outDir, "captions.ass"));
+    const fontsDir = ffEscapePath(join(HERE, "assets"));
+    const assFilter = `ass='${ffEscapePath(assPath)}':fontsdir='${fontsDir}'`;
+
+    const audioGraph = hasAudio
+      ? `[0:a]volume=0.14,aresample=48000[bg];[2:a]loudnorm=I=-11:TP=-1.0:LRA=7,aresample=48000[vo];[bg][vo]amix=inputs=2:duration=longest:dropout_transition=2,afade=t=out:st=${Math.max(1, targetDur - 0.4).toFixed(2)}:d=0.4[a]`
+      : `[2:a]loudnorm=I=-11:TP=-1.0:LRA=7,aresample=48000,aformat=channel_layouts=stereo,afade=t=out:st=${Math.max(1, targetDur - 0.4).toFixed(2)}:d=0.4[a]`;
+
+    await runFfmpeg([
+      "-i", baseForCover,
+      "-i", overlayPng,
+      "-i", voPath,
+      "-filter_complex",
+      `[0:v][1:v]overlay=0:0:format=auto,${assFilter},fade=t=out:st=${Math.max(1, targetDur - 0.4).toFixed(2)}:d=0.4,format=yuv420p[v];${audioGraph}`,
+      "-map", "[v]",
+      "-map", "[a]",
+      "-t", targetDur.toFixed(2),
+      "-c:v", "libx264",
+      "-preset", "medium",
+      "-crf", "17",
+      "-c:a", "aac",
+      "-b:a", "192k",
+      mainClip,
+    ]);
+  } else {
+    // Original audio mode (keeps 100% original sound up to 35s)
+    const clipDur = Math.min(35, srcDur);
+    await runFfmpeg([
+      "-i", rawPath,
+      ...(hasAudio ? [] : ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]),
+      "-t", clipDur.toFixed(2),
+      "-vf", baseVf,
+      ...(hasAudio
+        ? ["-af", `loudnorm=I=-14:TP=-1.5:LRA=11,afade=t=in:st=0:d=0.25,afade=t=out:st=${Math.max(1, clipDur - 0.4).toFixed(2)}:d=0.4`]
+        : ["-map", "0:v", "-map", "1:a"]),
+      "-c:v", "libx264",
+      "-preset", "fast",
+      "-crf", "17",
+      "-c:a", "aac",
+      "-b:a", "192k",
+      baseForCover,
+    ]);
+
+    await runFfmpeg([
+      "-i", baseForCover,
+      "-i", overlayPng,
+      "-filter_complex",
+      `[0:v][1:v]overlay=0:0:format=auto,fade=t=out:st=${Math.max(1, clipDur - 0.4).toFixed(2)}:d=0.4,format=yuv420p[v]`,
+      "-map", "[v]",
+      "-map", "0:a",
+      "-c:v", "libx264",
+      "-preset", "medium",
+      "-crf", "17",
+      "-c:a", "copy",
+      mainClip,
+    ]);
+  }
+
+  const rawFrame = join(outDir, "cover-raw.jpg");
+  await extractCover(baseForCover, rawFrame, Math.min(1.8, Math.max(0.2, srcDur / 3)));
+  const cover = join(outDir, "cover.jpg");
+  await renderReelGraphic(
+    "reel-cover",
+    {
+      image: rawFrame,
+      accent,
+      pill,
+      metaRight,
+      kicker: isNarrated ? "Breaking news" : "Exclusive clip",
+      title: cleanTitle,
+      sub: "Full archive · gagaflix.com",
+      footRight: "Watch on gagaflix.com",
+    },
+    cover,
+    browser,
+  );
+
+  const finalVideo = join(outDir, "reel.mp4");
+  await appendOutro(mainClip, finalVideo);
+  return { video: finalVideo, cover, mode: `custom-${mode}`, ttsProvider };
+}

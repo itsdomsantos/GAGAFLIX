@@ -12,6 +12,7 @@ export const AUTOMATIONS = {
   "live-reel": { workflow: "instagram-autopilot.yml", label: "Instagram · live reel", slot: "live-reel" },
   "news-reel": { workflow: "instagram-autopilot.yml", label: "Instagram · news reel", slot: "news-reel" },
   "top5-reel": { workflow: "instagram-autopilot.yml", label: "Instagram · top 5 reel", slot: "top5-reel" },
+  "custom-reel": { workflow: "instagram-autopilot.yml", label: "Instagram · custom video reel", slot: "custom-reel" },
   news: { workflow: "instagram-autopilot.yml", label: "Instagram · news", slot: "news" },
   extra: { workflow: "instagram-autopilot.yml", label: "Instagram · extra", slot: "extra" },
   reel: { workflow: "instagram-autopilot.yml", label: "Instagram · site reel", slot: "reel" },
@@ -32,9 +33,18 @@ function headers() {
   };
 }
 
-export async function dispatch(key: AutomationKey, test: boolean): Promise<void> {
+export async function dispatch(
+  key: AutomationKey,
+  test: boolean,
+  extraInputs?: Record<string, string>,
+): Promise<void> {
   const a = AUTOMATIONS[key];
-  const inputs = "slot" in a ? { slot: a.slot, dry_run: String(test) } : key === "trailer" ? { resolution: "4k" } : undefined;
+  const inputs =
+    "slot" in a
+      ? { slot: a.slot, dry_run: String(test), ...(extraInputs ?? {}) }
+      : key === "trailer"
+        ? { resolution: "4k" }
+        : undefined;
   const res = await fetch(`${API}/workflows/${a.workflow}/dispatches`, {
     method: "POST",
     headers: headers(),
