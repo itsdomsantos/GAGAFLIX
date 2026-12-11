@@ -275,13 +275,15 @@ function assTime(sec) {
 }
 
 /**
- * Generate punchy 3-4 word synced voiceover captions (.ass) for 1080x1920 Reels.
+ * Generate natural, well-timed synced voiceover captions (.ass) for 1080x1920 Reels.
+ * Uses clean 46px Archivo so full phrases (5-7 words) fit naturally without lag.
  * Strips [audio tags] and keeps "GAGAFLIX" spelled cleanly on screen.
  */
-function writeVoiceoverAss(rawScript, durationSec, assPath) {
+function writeVoiceoverAss(rawScript, audioDurationSec, assPath) {
   const display = String(rawScript ?? "")
     .replace(/\[[^\]]+\]\s*/g, "")
     .replace(/\bgah-?gah-?flix\b/gi, "GAGAFLIX")
+    .replace(/\bgaga\s+flix\b/gi, "GAGAFLIX")
     .replace(/\bgagaflix\b/gi, "GAGAFLIX")
     .replace(/\s+/g, " ")
     .trim();
@@ -291,25 +293,26 @@ function writeVoiceoverAss(rawScript, durationSec, assPath) {
   let cur = [];
   for (const w of words) {
     cur.push(w);
-    const endsClause = /[.!?—]$/.test(w) || /\.\.\.$/.test(w);
+    const endsSentence = /[.!?—]$/.test(w) || /\.\.\.$/.test(w);
+    const endsComma = /[,;:]$/.test(w);
     const curLen = cur.join(" ").length;
-    if (cur.length >= 4 || (cur.length >= 2 && endsClause) || curLen >= 22) {
+    if (cur.length >= 7 || (cur.length >= 3 && endsSentence) || (cur.length >= 4 && endsComma) || curLen >= 38) {
       chunks.push(cur.join(" "));
       cur = [];
     }
   }
   if (cur.length) chunks.push(cur.join(" "));
 
-  const weights = chunks.map((c) => c.length + (/[.!?]$/.test(c) ? 8 : /[,—]$/.test(c) ? 4 : 0));
+  const weights = chunks.map((c) => c.length + (/[.!?]$/.test(c) ? 6 : /[,—]$/.test(c) ? 3 : 0));
   const totalW = weights.reduce((a, b) => a + b, 0) || 1;
-  const startOffset = 0.15;
-  const usableDur = Math.max(2, durationSec - 0.35);
+  const startOffset = 0.04;
+  const usableDur = Math.max(1.5, audioDurationSec - 0.12);
 
   let cursor = startOffset;
   const events = chunks.map((chunk, i) => {
     const seg = (weights[i] / totalW) * usableDur;
     const t0 = cursor;
-    const t1 = i === chunks.length - 1 ? durationSec - 0.1 : cursor + seg;
+    const t1 = i === chunks.length - 1 ? audioDurationSec : cursor + seg;
     cursor = t1;
     const safe = chunk.replace(/\\/g, "").replace(/\{/g, "(").replace(/\}/g, ")");
     return `Dialogue: 0,${assTime(t0)},${assTime(t1)},Caption,,0,0,0,,${safe}`;
@@ -324,7 +327,7 @@ function writeVoiceoverAss(rawScript, durationSec, assPath) {
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    "Style: Caption,Archivo,56,&H00FFFFFF,&H00FFFFFF,&H000A0A0D,&H80000000,-1,0,0,0,100,100,0.5,0,1,4.5,2,2,80,80,420,1",
+    "Style: Caption,Archivo,46,&H00FFFFFF,&H00FFFFFF,&H000A0A0D,&H80000000,-1,0,0,0,100,100,0.4,0,1,4,2,2,72,72,415,1",
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
@@ -450,12 +453,13 @@ async function extractCover(videoPath, coverPath, sec = 2.0) {
   await runFfmpeg(["-ss", String(sec), "-i", videoPath, "-vframes", "1", "-q:v", "2", coverPath]);
 }
 
-/** Clean noisy YouTube tags/dates from titles so Reel headlines read like magazine copy. */
+/** Clean noisy YouTube tags/dates/emojis from titles so Reel headlines read like magazine copy. */
 export function cleanEditorialTitle(raw) {
   return String(raw ?? "")
     .replace(/^Lady Gaga\s*[-—–:]\s*/i, "")
     .replace(/\s*[\(\[]\s*(official\s*(music\s*)?video|full\s*hd|hd|4k|1080p|remastered|audio|lyric video|live\s*hd|january|february|march|april|may|june|july|august|september|october|november|december)[^\)\]]*[\)\]]/gi, "")
     .replace(/\s+\|\s+.*$/, "")
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -955,7 +959,7 @@ export async function renderCustomVideoReel({
   ]);
   const hasAudio = Boolean(aProbe.trim());
 
-  const cleanTitle = headline || cleanEditorialTitle(title || "Lady Gaga News");
+  const cleanTitle = cleanEditorialTitle(headline || title || "Lady Gaga News");
   const crop = await detectCropFilter(rawPath, Math.min(2, Math.max(0, srcDur / 3)));
   const baseVf = [
     ...(crop ? [crop] : []),
@@ -969,7 +973,7 @@ export async function renderCustomVideoReel({
   const isNarrated = mode !== "original";
   const cutSec = isNarrated && Number.isFinite(voStartSec) && voStartSec > 0.5 && voStartSec < srcDur - 0.5 ? voStartSec : 0;
   const pill = isNarrated ? "Gaga news" : "Live archive";
-  const metaRight = isNarrated ? "Gagaflix News" : "Gagaflix Exclusive";
+  const metaRight = "";
 
   const overlayPng = join(outDir, "overlay.png");
   await renderReelGraphic(
@@ -1005,7 +1009,8 @@ export async function renderCustomVideoReel({
     const voPath = join(outDir, "voiceover.mp3");
     const tts = await synthesizeVoiceover(script, voPath);
     ttsProvider = tts.provider;
-    const voDur = Math.max(4.5, (await probeDuration(voPath)) + 0.6);
+    const rawVoDur = Math.max(4.0, await probeDuration(voPath));
+    const voDur = rawVoDur + 0.55;
 
     const part1 = join(outDir, "hybrid-p1.mp4");
     const part2Raw = join(outDir, "hybrid-p2-raw.mp4");
@@ -1036,7 +1041,7 @@ export async function renderCustomVideoReel({
     ]);
     const tailDur = await probeDuration(part2Raw);
 
-    const assPath = writeVoiceoverAss(script, voDur, join(outDir, "captions.ass"));
+    const assPath = writeVoiceoverAss(script, rawVoDur, join(outDir, "captions.ass"));
     const fontsDir = ffEscapePath(join(HERE, "assets"));
     const assFilter = `ass='${ffEscapePath(assPath)}':fontsdir='${fontsDir}'`;
 
