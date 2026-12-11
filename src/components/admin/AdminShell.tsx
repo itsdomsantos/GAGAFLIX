@@ -78,14 +78,14 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   return (
     <div className="min-h-screen">
       <div className="sticky top-0 z-30 border-b border-line bg-surface/85 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-6xl items-center gap-4 px-4 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-7xl items-center gap-3 px-4 sm:px-6">
           <Link href="/" className="shrink-0 font-display text-2xl chrome-text">
             GAGAFLIX
           </Link>
-          <span className="hidden shrink-0 rounded bg-surface-2 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-muted sm:inline-block">
+          <span className="hidden shrink-0 rounded bg-surface-2 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-muted xl:inline-block">
             Admin
           </span>
-          <nav className="flex flex-1 items-center gap-3.5 overflow-x-auto whitespace-nowrap py-1 text-sm">
+          <nav className="no-scrollbar flex flex-1 items-center gap-3 overflow-x-auto whitespace-nowrap py-1 text-[13px]">
             {nav.map((n) => {
               const count = n.badgeKey ? badges[n.badgeKey] : 0;
               return (

@@ -34,6 +34,7 @@ export default function PosterCard({ item }: { item: PosterItem }) {
             src={item.cover}
             alt={item.title}
             loading="lazy"
+            decoding="async"
             className={`h-full w-full object-cover transition-transform duration-300 ${
               isYtThumb
                 ? "scale-[1.35] brightness-[0.86] contrast-[1.08] group-hover:scale-[1.42]"

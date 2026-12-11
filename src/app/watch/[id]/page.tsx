@@ -9,7 +9,7 @@ import { heroThumbnail, parseSource } from "@/lib/player";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 import { VIDEO_TYPE_LABELS, type Era, type Video } from "@/lib/types";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 const loadVideo = cache(getVideo);
 const loadEras = cache(getEras);

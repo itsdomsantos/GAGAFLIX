@@ -7,7 +7,7 @@ import Setlist from "@/components/Setlist";
 import TourSelector from "@/components/TourSelector";
 import { getEras, getSetlist, getTour, getTours, getVideos } from "@/lib/data";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export async function generateMetadata({
   params,

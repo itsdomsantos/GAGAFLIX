@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import Scroller from "@/components/Scroller";
 import { autoThumbnail } from "@/lib/player";
+import { getBrowserClient, hasSupabase } from "@/lib/supabase";
 import {
   getContinueWatching,
   getMyListIds,
@@ -14,15 +15,16 @@ import {
 } from "@/lib/watchlist";
 import { VIDEO_TYPE_LABELS, type Video } from "@/lib/types";
 
+type LightVideo = Pick<Video, "id" | "title" | "type" | "date" | "era_slug" | "url" | "thumbnail_url">;
+
 export default function PersonalRows({
-  videos,
   accents,
 }: {
-  videos: Video[];
   accents: Record<string, string>;
 }) {
   const [continueList, setContinueList] = useState<ContinueEntry[]>([]);
   const [myListIds, setMyListIds] = useState<string[]>([]);
+  const [byId, setById] = useState<Map<string, LightVideo>>(new Map());
 
   useEffect(() => {
     const sync = () => {
@@ -33,12 +35,30 @@ export default function PersonalRows({
     return subscribeLibrary(sync);
   }, []);
 
-  const byId = new Map(videos.map((v) => [v.id, v]));
+  // Only fetch the exact video IDs the visitor actually saved (0 bytes on first visit!).
+  useEffect(() => {
+    const needed = [...new Set([...continueList.map((c) => c.id), ...myListIds])];
+    if (needed.length === 0 || !hasSupabase) return;
+    let alive = true;
+    getBrowserClient()
+      .from("videos")
+      .select("id, title, type, date, era_slug, url, thumbnail_url")
+      .in("id", needed)
+      .is("unavailable_since", null)
+      .then(({ data }) => {
+        if (!alive || !data) return;
+        setById(new Map((data as LightVideo[]).map((v) => [v.id, v])));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [continueList, myListIds]);
+
   const continueItems = continueList
     .map((c) => ({ entry: c, video: byId.get(c.id) }))
-    .filter((x): x is { entry: ContinueEntry; video: Video } => Boolean(x.video));
+    .filter((x): x is { entry: ContinueEntry; video: LightVideo } => Boolean(x.video));
 
-  const myListVideos = myListIds.map((id) => byId.get(id)).filter((v): v is Video => Boolean(v));
+  const myListVideos = myListIds.map((id) => byId.get(id)).filter((v): v is LightVideo => Boolean(v));
 
   if (continueItems.length === 0 && myListVideos.length === 0) return null;
 
@@ -64,6 +84,7 @@ export default function PersonalRows({
                           src={thumb}
                           alt={video.title}
                           loading="lazy"
+                          decoding="async"
                           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                         />
                       )}
@@ -116,6 +137,7 @@ export default function PersonalRows({
                           src={thumb}
                           alt={video.title}
                           loading="lazy"
+                          decoding="async"
                           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                         />
                       )}

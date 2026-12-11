@@ -3,7 +3,7 @@ import { getEras, getTimeline, getVideos } from "@/lib/data";
 import { autoThumbnail } from "@/lib/player";
 import type { Video } from "@/lib/types";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 120;
 
 export const metadata = {
   title: "Timeline",

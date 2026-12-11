@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getEras } from "@/lib/data";
 import type { Era } from "@/lib/types";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export const metadata = { title: "Eras" };
 
@@ -123,6 +123,8 @@ function Backdrop({ era }: { era: Era }) {
         <img
           src={era.image_url}
           alt=""
+          loading="lazy"
+          decoding="async"
           className="absolute inset-0 -z-10 h-full w-full object-cover opacity-40 grayscale transition-all duration-500 group-hover/p:opacity-60 group-hover/p:grayscale-0 group-hover:opacity-60 group-hover:grayscale-0"
         />
       ) : (

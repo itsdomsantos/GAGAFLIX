@@ -30,6 +30,7 @@ export default function MusicPlayer({ docked = false }: { docked?: boolean }) {
   const [playing, setPlaying] = useState(false);
   const [shuffle, setShuffle] = useState(false);
   const [open, setOpen] = useState(false);
+  const [activated, setActivated] = useState(false);
   const [query, setQuery] = useState("");
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -41,9 +42,9 @@ export default function MusicPlayer({ docked = false }: { docked?: boolean }) {
   currentRef.current = current;
   shuffleRef.current = shuffle;
 
-  // Build the track list from Music Videos (YouTube sources only), grouped and
-  // ordered by album (the site's eras).
+  // Lazy-load track list ONLY after the visitor opens Gaga Radio (0 DB queries on normal page loads!)
   useEffect(() => {
+    if (!activated) return;
     let alive = true;
     (async () => {
       let vids: Video[] = [];
@@ -51,8 +52,8 @@ export default function MusicPlayer({ docked = false }: { docked?: boolean }) {
       if (hasSupabase) {
         const supabase = getBrowserClient();
         const [v, e] = await Promise.all([
-          supabase.from("videos").select("*").eq("type", "mv"),
-          supabase.from("eras").select("*"),
+          supabase.from("videos").select("id, title, url, era_slug, date, poster_url, thumbnail_url, unavailable_since").eq("type", "mv"),
+          supabase.from("eras").select("slug, name, sort"),
         ]);
         vids = (v.data as Video[]) ?? [];
         eras = (e.data as Era[]) ?? [];
@@ -70,7 +71,6 @@ export default function MusicPlayer({ docked = false }: { docked?: boolean }) {
         .filter((v) => !v.unavailable_since)
         .map((v) => ({ v, ytId: youtubeId(v.url) }))
         .filter((x): x is { v: Video; ytId: string } => Boolean(x.ytId))
-        // Album order first, then newest within the album.
         .sort((a, b) => {
           const s = sortOf(a.v.era_slug) - sortOf(b.v.era_slug);
           return s !== 0 ? s : (b.v.date ?? "").localeCompare(a.v.date ?? "");
@@ -88,7 +88,7 @@ export default function MusicPlayer({ docked = false }: { docked?: boolean }) {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [activated]);
 
   const playAt = useCallback((i: number) => {
     const t = tracksRef.current;
@@ -99,8 +99,9 @@ export default function MusicPlayer({ docked = false }: { docked?: boolean }) {
     playerRef.current.loadVideoById(t[i].ytId);
   }, []);
 
-  // Create the hidden YouTube player once the API is ready.
+  // Lazy-create the hidden YouTube audio player only once Gaga Radio is activated.
   useEffect(() => {
+    if (!activated || playerRef.current) return;
     let alive = true;
     loadYouTubeAPI().then((YT) => {
       if (!alive) return;
@@ -135,7 +136,7 @@ export default function MusicPlayer({ docked = false }: { docked?: boolean }) {
     return () => {
       alive = false;
     };
-  }, [playAt]);
+  }, [activated, playAt]);
 
   const pauseMusic = useCallback(() => {
     try {
@@ -244,8 +245,8 @@ export default function MusicPlayer({ docked = false }: { docked?: boolean }) {
     return out;
   }, [tracks, query]);
 
-  // The hidden player must stay mounted everywhere; only the UI hides on /admin.
-  const showUI = !pathname.startsWith("/admin") && tracks.length > 0;
+  // Always show the Gaga Radio button outside /admin; tracks load lazily on first click.
+  const showUI = !pathname.startsWith("/admin");
 
   useEffect(() => {
     const onDrawer = (e: Event) => {
@@ -266,6 +267,7 @@ export default function MusicPlayer({ docked = false }: { docked?: boolean }) {
         <>
           <button
             onClick={() => {
+              setActivated(true);
               setOpen((o) => {
                 const next = !o;
                 if (next) window.dispatchEvent(new CustomEvent("gf:drawer", { detail: "music" }));

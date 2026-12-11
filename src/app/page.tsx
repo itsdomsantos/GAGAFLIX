@@ -12,7 +12,7 @@ import { getEras, getFeatured, getMovies, getRecent, getTopVideos, getTours, get
 import { getNews } from "@/lib/news";
 import { VIDEO_TYPES, VIDEO_TYPE_LABELS } from "@/lib/types";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export default async function HomePage() {
   const [featured, videos, recent, topVideos, eras, tours, movies, news] = await Promise.all([
@@ -84,7 +84,7 @@ export default async function HomePage() {
         </section>
       )}
 
-      <PersonalRows videos={videos} accents={accents} />
+      <PersonalRows accents={accents} />
 
       <TopTenRow title="Top 10 on GAGAFLIX" items={topTenItems} />
 

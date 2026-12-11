@@ -9,7 +9,7 @@ import { getEra, getVideos } from "@/lib/data";
 import { heroThumbnail } from "@/lib/player";
 import { VIDEO_TYPES, VIDEO_TYPE_LABELS } from "@/lib/types";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 const loadEra = cache(getEra);
 const loadVideos = cache(getVideos);
