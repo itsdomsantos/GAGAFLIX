@@ -13,17 +13,14 @@ export interface PosterItem {
 
 /**
  * A 4:5 poster card. Same chrome-glow hover as the video cards, but portrait —
- * used both for featured videos and for movies that link out to a streaming
- * service. External links open in a new tab.
+ * used for Featured videos, Top 10 and Movies. External links open in a new tab.
  *
- * When a featured video only has a landscape YouTube thumbnail (which often
- * carries 4:3 black letterbox bars), we automatically render a Chrome-Gothic
- * 4:5 poster template (edge-to-edge zoom past black bars + cinema gradient +
- * FEATURED pill + bold title + GAGAFLIX wordmark) so every card fills cleanly!
+ * Videos with a dedicated 4:5 poster show their artwork edge-to-edge; regular
+ * YouTube thumbnails gently zoom past any 4:3 letterbox bars with a subtle
+ * bottom vignette — clean and uniform, with no duplicated overlay text.
  */
 export default function PosterCard({ item }: { item: PosterItem }) {
   const isYtThumb = Boolean(item.cover && /i\.ytimg\.com|img\.youtube\.com/i.test(item.cover));
-  const useAutoPoster = !item.cover || isYtThumb;
 
   const inner = (
     <>
@@ -35,39 +32,21 @@ export default function PosterCard({ item }: { item: PosterItem }) {
             alt={item.title}
             loading="lazy"
             decoding="async"
+            referrerPolicy="no-referrer"
             className={`h-full w-full object-cover transition-transform duration-300 ${
               isYtThumb
-                ? "scale-[1.35] brightness-[0.86] contrast-[1.08] group-hover:scale-[1.42]"
+                ? "scale-[1.35] group-hover:scale-[1.42]"
                 : "group-hover:scale-105"
             }`}
           />
         ) : (
-          <div className="h-full w-full bg-gradient-to-br from-surface-2 via-bg to-black" />
+          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-surface-2 via-bg to-black">
+            <span className="font-display text-2xl chrome-text">GF</span>
+          </div>
         )}
 
-        {useAutoPoster && (
-          <div className="pointer-events-none absolute inset-0 flex flex-col justify-between bg-gradient-to-t from-black/95 via-black/35 to-black/45 p-2.5">
-            <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/60 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white/95 backdrop-blur-sm">
-                <span className="h-1.5 w-1.5 rounded-full bg-accent shadow-[0_0_6px_var(--accent)]" />
-                Featured
-              </span>
-            </div>
-            <div>
-              <p className="line-clamp-3 text-xs font-extrabold uppercase leading-tight tracking-tight text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
-                {item.title}
-              </p>
-              {item.subtitle && (
-                <p className="mt-0.5 line-clamp-1 text-[10px] font-medium text-white/75">
-                  {item.subtitle}
-                </p>
-              )}
-              <div className="mt-1.5 flex items-center justify-between border-t border-white/15 pt-1">
-                <span className="font-display text-[11px] tracking-wider chrome-text">GAGAFLIX</span>
-                <span className="text-[9px] uppercase tracking-wider text-white/60">HD</span>
-              </div>
-            </div>
-          </div>
+        {isYtThumb && (
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/15" />
         )}
 
         <div className="absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition-all duration-300 group-hover:bg-black/25 group-hover:opacity-100">

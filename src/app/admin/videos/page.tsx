@@ -75,6 +75,7 @@ export default function AdminVideos() {
   const [form, setForm] = useState<FormState | null>(null);
   const [busy, setBusy] = useState(false);
   const [autoFilling, setAutoFilling] = useState(false);
+  const [uploadingPoster, setUploadingPoster] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<QuickFilter>("all");
@@ -146,6 +147,27 @@ export default function AdminVideos() {
       setError("Não foi possível obter os dados automáticos deste link.");
     } finally {
       setAutoFilling(false);
+    }
+  }
+
+  async function handleUploadPoster(file: File) {
+    if (!form) return;
+    setUploadingPoster(true);
+    setError(null);
+    try {
+      const supabase = getBrowserClient();
+      const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
+      const storagePath = `uploads/posters/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const { error: upErr } = await supabase.storage
+        .from("social")
+        .upload(storagePath, file, { upsert: true, contentType: file.type || "image/jpeg" });
+      if (upErr) throw upErr;
+      const { data } = supabase.storage.from("social").getPublicUrl(storagePath);
+      setForm((cur) => (cur ? { ...cur, poster_url: data.publicUrl } : cur));
+    } catch (err) {
+      setError(`Erro ao carregar poster: ${err instanceof Error ? err.message : "tenta novamente"}`);
+    } finally {
+      setUploadingPoster(false);
     }
   }
 
@@ -532,16 +554,31 @@ export default function AdminVideos() {
               <>
                 <div className="md:col-span-2">
                   <label htmlFor="v-poster" className={labelCls}>
-                    Poster Featured 4:5 (opcional — se vazio usa template Chrome-Gothic automático)
+                    Poster Featured 4:5 (upload direto ou link)
                   </label>
-                  <input
-                    id="v-poster"
-                    type="url"
-                    className={inputCls}
-                    value={form.poster_url}
-                    onChange={(e) => setForm({ ...form, poster_url: e.target.value })}
-                    placeholder="https://…/poster.jpg"
-                  />
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      id="v-poster"
+                      type="text"
+                      className={`${inputCls} flex-1`}
+                      value={form.poster_url}
+                      onChange={(e) => setForm({ ...form, poster_url: e.target.value })}
+                      placeholder="/media/videos/poster.webp ou https://…"
+                    />
+                    <label className={`${btnGhostCls} cursor-pointer whitespace-nowrap`}>
+                      {uploadingPoster ? "A enviar…" : "📤 Carregar poster"}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={uploadingPoster}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) void handleUploadPoster(f);
+                        }}
+                      />
+                    </label>
+                  </div>
                 </div>
                 {form.poster_url.trim() && (
                   <div className="md:col-span-2">
@@ -549,6 +586,7 @@ export default function AdminVideos() {
                     <img
                       src={form.poster_url.trim()}
                       alt="Pré-visualização do poster"
+                      referrerPolicy="no-referrer"
                       className="aspect-[4/5] w-40 rounded-md object-cover ring-1 ring-line"
                     />
                   </div>
