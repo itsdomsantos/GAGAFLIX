@@ -309,7 +309,7 @@ export default function Hero({
             {curEra.name} Era
           </p>
         )}
-        <h1 className="font-display max-w-3xl text-5xl leading-none chrome-text sm:text-7xl [text-wrap:balance]">
+        <h1 className="font-display max-w-2xl text-3xl leading-[1.06] chrome-text sm:text-5xl lg:text-[3.25rem] [text-wrap:balance]">
           {curVideo.title}
         </h1>
         <p className="mt-4 max-w-xl text-sm text-muted">
