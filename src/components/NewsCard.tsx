@@ -35,12 +35,12 @@ export default function NewsCard({ item }: { item: NewsItem }) {
       href={`/news/read?u=${encodeURIComponent(item.link)}`}
       className="group flex gap-3 rounded-lg border border-line bg-surface p-3 transition-colors hover:border-accent"
     >
-      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded bg-surface-2">
+      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-md bg-white/90 p-1 ring-1 ring-white/15">
         {favicon ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={favicon} alt="" width={20} height={20} className="h-5 w-5" />
+          <img src={favicon} alt="" width={20} height={20} loading="lazy" decoding="async" className="h-5 w-5 object-contain" />
         ) : (
-          <span className="text-xs text-muted">📰</span>
+          <span className="text-xs text-black">📰</span>
         )}
       </span>
       <span className="min-w-0 flex-1">

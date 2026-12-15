@@ -76,7 +76,7 @@ export default async function RootLayout({
               <span className="font-display text-lg chrome-text align-middle mr-2">GAGAFLIX</span>
               by Little Monsters, to Little Monsters. Every video plays from its original platform.
             </p>
-            <div className="flex flex-wrap items-center justify-center gap-4 text-xs uppercase tracking-[0.16em]">
+            <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs uppercase tracking-[0.16em]">
               <a
                 href="https://www.instagram.com/gagaflixofficial/"
                 target="_blank"
@@ -85,7 +85,6 @@ export default async function RootLayout({
               >
                 Instagram
               </a>
-              <span className="text-line">·</span>
               <a
                 href="https://x.com/gagaflix"
                 target="_blank"
@@ -94,11 +93,9 @@ export default async function RootLayout({
               >
                 X / Twitter
               </a>
-              <span className="text-line">·</span>
               <a href="/eras" className="transition-colors hover:text-text">
                 Eras
               </a>
-              <span className="text-line">·</span>
               <a href="/submit" className="underline decoration-line underline-offset-4 hover:text-text">
                 Suggest a video
               </a>

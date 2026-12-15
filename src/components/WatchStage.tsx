@@ -130,7 +130,7 @@ export default function WatchStage({
 
       <div
         className={`relative mx-auto px-4 transition-all duration-300 sm:px-6 ${
-          theater ? "z-40 max-w-7xl" : "max-w-5xl"
+          theater ? "z-30 max-w-7xl pb-6" : "z-10 max-w-5xl"
         }`}
       >
         <div className="flex items-center justify-between gap-3">
@@ -202,11 +202,11 @@ export default function WatchStage({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <button
               type="button"
               onClick={() => setInList(toggleMyList(video.id))}
-              className={`rounded-full border px-4 py-2 text-sm font-medium transition-colors ${
+              className={`rounded-full border px-3.5 py-2 text-xs font-medium transition-colors sm:px-4 sm:text-sm ${
                 inList
                   ? "border-accent bg-accent/15 text-text"
                   : "border-line text-muted hover:border-accent hover:text-text"
@@ -218,7 +218,7 @@ export default function WatchStage({
             <button
               type="button"
               onClick={handleShare}
-              className="rounded-full border border-line px-4 py-2 text-sm font-medium text-muted transition-colors hover:border-accent hover:text-text"
+              className="rounded-full border border-line px-3.5 py-2 text-xs font-medium text-muted transition-colors hover:border-accent hover:text-text sm:px-4 sm:text-sm"
             >
               {copied ? "✓ Link copied" : "Share"}
             </button>
@@ -226,7 +226,7 @@ export default function WatchStage({
             {era && (
               <Link
                 href={`/eras/${era.slug}`}
-                className="rounded-full border border-line px-4 py-2 text-sm transition-colors hover:border-era"
+                className="rounded-full border border-line px-3.5 py-2 text-xs transition-colors hover:border-era sm:px-4 sm:text-sm"
                 style={{ color: era.accent }}
               >
                 {era.name} Era →

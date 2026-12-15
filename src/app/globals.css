@@ -33,7 +33,25 @@
 }
 
 html {
+  color-scheme: dark;
   scrollbar-gutter: stable;
+  scrollbar-color: #2c2c36 #0a0a0d;
+  scrollbar-width: thin;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #0a0a0d;
+}
+::-webkit-scrollbar-thumb {
+  background: #2c2c36;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #42424f;
 }
 
 body {

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { autoThumbnail } from "@/lib/player";
 import { VIDEO_TYPES, VIDEO_TYPE_LABELS, type Era, type Video, type VideoType } from "@/lib/types";
 
-const QUICK_TAGS = ["Coachella", "Super Bowl", "VMAs", "Acoustic", "SNL", "Abracadabra", "Bad Romance"];
+const QUICK_TAGS = ["GRAMMYs", "Super Bowl", "VMAs", "Acoustic", "SNL", "Abracadabra", "Bad Romance"];
 
 export default function SearchPage() {
   const [query, setQuery] = useState("");
@@ -83,7 +83,7 @@ export default function SearchPage() {
   }, [videos]);
 
   return (
-    <div className="mx-auto max-w-5xl px-4 pb-20 pt-28 sm:px-6">
+    <div className="mx-auto max-w-6xl px-4 pb-20 pt-28 sm:px-6">
       <h1 className="sr-only">Search GAGAFLIX</h1>
       <div className="relative">
         <label htmlFor="search" className="sr-only">
@@ -92,12 +92,25 @@ export default function SearchPage() {
         <input
           ref={inputRef}
           id="search"
-          type="search"
+          type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search performances, music videos, eras, years…"
-          className="w-full rounded-lg border border-line bg-surface px-5 py-4 text-lg outline-none transition-colors placeholder:text-muted focus:border-era"
+          placeholder="Search performances, music videos, eras…"
+          className="w-full rounded-lg border border-line bg-surface px-5 py-4 pr-12 text-base outline-none transition-colors placeholder:text-muted focus:border-era sm:text-lg"
         />
+        {query && (
+          <button
+            type="button"
+            onClick={() => {
+              setQuery("");
+              inputRef.current?.focus();
+            }}
+            aria-label="Clear search"
+            className="absolute right-3.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-text"
+          >
+            ✕
+          </button>
+        )}
       </div>
 
       {/* Type filter pills */}

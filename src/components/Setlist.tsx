@@ -19,7 +19,7 @@ export default function Setlist({
   if (songs.length === 0) {
     return (
       <p className="px-4 text-muted sm:px-6">
-        Setlist coming soon — the alignment for this tour hasn&apos;t been added yet. 🐾
+        Setlist coming soon — the setlist for this tour hasn&apos;t been added yet. 🐾
       </p>
     );
   }

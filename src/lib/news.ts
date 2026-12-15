@@ -120,6 +120,23 @@ export async function getNews(limit = 24): Promise<NewsItem[]> {
       // headline, dropping articles where she's just a passing mention.
       if (!title.toLowerCase().includes("gaga")) continue;
 
+      // Deduplicate syndicated copies of the same headline (e.g. local TV stations).
+      const norm = (s: string) =>
+        s
+          .toLowerCase()
+          .replace(/[^a-z0-9\s]/g, " ")
+          .split(/\s+/)
+          .filter((w) => w.length > 3 && w !== "lady" && w !== "gaga");
+      const words = norm(title);
+      const isDup = out.some((existing) => {
+        if (existing.title.toLowerCase() === title.toLowerCase()) return true;
+        const ew = new Set(norm(existing.title));
+        if (words.length < 3 || ew.size < 3) return false;
+        const shared = words.filter((w) => ew.has(w)).length;
+        return shared / Math.min(words.length, ew.size) >= 0.65;
+      });
+      if (isDup) continue;
+
       out.push({ title, link, source, sourceUrl, date: pick(block, "pubDate") });
       if (out.length >= limit) break;
     }

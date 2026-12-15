@@ -96,21 +96,9 @@ export default async function TourPage({
           >
             Tour · {tour.years}
           </p>
-          {tour.logo_url ? (
-            <>
-              <h1 className="sr-only">{tour.name}</h1>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={tour.logo_url}
-                alt={tour.name}
-                className="mt-3 max-h-32 max-w-[80vw] object-contain sm:max-h-44"
-              />
-            </>
-          ) : (
-            <h1 className="font-display mt-2 text-5xl chrome-text sm:text-7xl [text-wrap:balance]">
-              {tour.name}
-            </h1>
-          )}
+          <h1 className="font-display mt-2 text-5xl chrome-text sm:text-7xl [text-wrap:balance]">
+            {tour.name}
+          </h1>
           {tour.tagline && (
             <p className="mt-3 text-lg italic text-text/90 sm:text-xl">{tour.tagline}</p>
           )}

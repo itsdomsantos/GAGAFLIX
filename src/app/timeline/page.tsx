@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Scroller from "@/components/Scroller";
 import { getEras, getTimeline, getVideos } from "@/lib/data";
 import { autoThumbnail } from "@/lib/player";
 import type { Video } from "@/lib/types";
@@ -70,10 +71,10 @@ export default async function TimelinePage() {
       <h1 className="font-display text-5xl chrome-text sm:text-6xl">Timeline</h1>
       <p className="mt-3 text-muted">2008 → today. The story, milestone by milestone.</p>
 
-      {/* Sticky Era jump pills */}
+      {/* Sticky Era jump pills with scroll arrows */}
       {jumpEras.length > 1 && (
-        <div className="sticky top-16 z-20 -mx-4 mt-6 border-y border-line/60 bg-bg/85 px-4 py-3 backdrop-blur-xl sm:-mx-6 sm:px-6">
-          <div className="flex gap-2 overflow-x-auto no-scrollbar">
+        <div className="sticky top-16 z-20 -mx-4 mt-6 border-y border-line/60 bg-bg/90 px-4 py-3 backdrop-blur-xl sm:-mx-6 sm:px-6">
+          <Scroller className="flex gap-2 overflow-x-auto no-scrollbar">
             {jumpEras.map((era) => (
               <a
                 key={era.slug}
@@ -87,7 +88,7 @@ export default async function TimelinePage() {
                 {era.name}
               </a>
             ))}
-          </div>
+          </Scroller>
         </div>
       )}
 

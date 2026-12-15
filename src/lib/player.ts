@@ -74,7 +74,13 @@ export function parseSource(url: string): ParsedSource {
 
 /** Best-effort thumbnail when the admin didn't set one. */
 export function autoThumbnail(video: Pick<Video, "url" | "thumbnail_url">): string | null {
-  if (video.thumbnail_url) return video.thumbnail_url;
+  if (video.thumbnail_url) {
+    // Older YouTube uploads don't have maxresdefault.jpg and return a 120x90 gray box.
+    if (/i\.ytimg\.com\/vi\/[\w-]+\/maxresdefault\.jpg/i.test(video.thumbnail_url)) {
+      return video.thumbnail_url.replace(/maxresdefault\.jpg/i, "hqdefault.jpg");
+    }
+    return video.thumbnail_url;
+  }
   const yt = youtubeId(video.url);
   if (yt) return `https://i.ytimg.com/vi/${yt}/hqdefault.jpg`;
   return null;

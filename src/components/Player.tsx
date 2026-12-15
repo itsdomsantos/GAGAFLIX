@@ -14,8 +14,8 @@ export default function Player({ url, title }: { url: string; title: string }) {
   switch (source.kind) {
     case "youtube":
       return (
-        <Frame
-        src={`https://www.youtube-nocookie.com/embed/${source.id}?rel=0&color=white&autoplay=1&mute=0&playsinline=1`}
+        <YouTubeFrame
+          id={source.id ?? ""}
           title={title}
         />
       );
@@ -60,6 +60,37 @@ export default function Player({ url, title }: { url: string; title: string }) {
   }
 }
 
+function YouTubeFrame({ id, title }: { id: string; title: string }) {
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+
+  function requestMaxQuality() {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    // Ask YouTube IFrame API for highest available resolution (4K / 1080p)
+    for (const q of ["highres", "hd2160", "hd1080"]) {
+      win.postMessage(JSON.stringify({ event: "command", func: "setPlaybackQuality", args: [q] }), "*");
+    }
+    win.postMessage(JSON.stringify({ event: "command", func: "setPlaybackQualityRange", args: ["hd1080", "highres"] }), "*");
+  }
+
+  return (
+    <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-black ring-1 ring-line">
+      <iframe
+        ref={iframeRef}
+        src={`https://www.youtube-nocookie.com/embed/${id}?rel=0&color=white&autoplay=1&mute=0&playsinline=1&vq=hd2160&enablejsapi=1`}
+        title={title}
+        onLoad={() => {
+          requestMaxQuality();
+          setTimeout(requestMaxQuality, 1500);
+        }}
+        className="absolute inset-0 h-full w-full"
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+        allowFullScreen
+      />
+    </div>
+  );
+}
+
 function Frame({ src, title }: { src: string; title: string }) {
   return (
     <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-black ring-1 ring-line">
@@ -93,7 +124,12 @@ function FilePlayer({ url }: { url: string }) {
     let cancelled = false;
     import("hls.js").then(({ default: Hls }) => {
       if (cancelled || !Hls.isSupported()) return;
-      const instance = new Hls();
+      const instance = new Hls({ capLevelToPlayerSize: false, startLevel: -1 });
+      instance.on(Hls.Events.MANIFEST_PARSED, (_ev: unknown, data: { levels?: unknown[] }) => {
+        if (data?.levels && data.levels.length > 0) {
+          instance.currentLevel = data.levels.length - 1;
+        }
+      });
       instance.loadSource(url);
       instance.attachMedia(video);
       hls = instance;

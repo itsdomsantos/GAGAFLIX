@@ -23,7 +23,7 @@ export default async function HomePage() {
     getEras(),
     getTours(),
     getMovies(),
-    getNews(10),
+    getNews(9),
   ]);
 
   const accents = Object.fromEntries(eras.map((e) => [e.slug, e.accent]));

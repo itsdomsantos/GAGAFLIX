@@ -17,8 +17,13 @@ export default function Header({ hidden = [] }: { hidden?: string[] }) {
   const pathname = usePathname();
   const visible = links.filter((l) => !hidden.includes(l.key));
 
+  const hasHeroBackdrop =
+    pathname === "/" ||
+    (pathname.startsWith("/eras/") && pathname !== "/eras") ||
+    (pathname.startsWith("/tours/") && pathname !== "/tours");
+
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 24);
+    const onScroll = () => setScrolled(window.scrollY > 10);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
@@ -26,12 +31,14 @@ export default function Header({ hidden = [] }: { hidden?: string[] }) {
 
   if (pathname.startsWith("/admin")) return null;
 
+  const solid = scrolled || !hasHeroBackdrop;
+
   return (
     <header
       className={`fixed inset-x-0 top-0 z-50 transition-all duration-300 ${
-        scrolled
-          ? "bg-bg/70 backdrop-blur-xl shadow-[0_1px_0_0_var(--era)]"
-          : "bg-transparent"
+        solid
+          ? "bg-bg/90 backdrop-blur-xl shadow-[0_1px_0_0_var(--era)]"
+          : "bg-gradient-to-b from-bg/80 to-transparent"
       }`}
     >
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-8 px-4 sm:px-6">

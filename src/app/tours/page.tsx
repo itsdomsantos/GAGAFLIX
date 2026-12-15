@@ -101,15 +101,10 @@ function ToursBanner({ tour }: { tour: Tour }) {
         <p className="text-[11px] font-semibold uppercase tracking-[0.25em]" style={{ color: tour.accent }}>
           Tour · {tour.years}
         </p>
-        {tour.logo_url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={tour.logo_url} alt={tour.name} className="mt-1 max-h-12 w-auto object-contain" />
-        ) : (
-          <h2 className="font-display mt-0.5 text-3xl" style={{ color: tour.accent }}>
-            {tour.name}
-          </h2>
-        )}
-        {tour.tagline && <p className="mt-1 line-clamp-1 text-xs text-text/70">{tour.tagline}</p>}
+        <h2 className="font-display mt-0.5 text-3xl text-text">
+          {tour.name}
+        </h2>
+        {tour.tagline && <p className="mt-1 line-clamp-1 text-xs text-text/75">{tour.tagline}</p>}
       </div>
     </Link>
   );
