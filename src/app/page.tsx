@@ -88,15 +88,15 @@ export default async function HomePage() {
 
       <TopTenRow title="Top 10 on GAGAFLIX" items={topTenItems} />
 
-      <PosterRow title="Featured" items={featuredItems} />
+      <Row title="Recently added" videos={recent} accents={accents} />
 
       <EraCarousel eras={eras} />
 
       <TourCarousel tours={tours} />
 
-      <PosterRow title="Movies" items={movieItems} />
+      <PosterRow title="Featured" items={featuredItems} />
 
-      <Row title="Recently added" videos={recent} accents={accents} />
+      <PosterRow title="Movies" items={movieItems} />
 
       {news.length > 0 && (
         <section className="mt-10 px-4 sm:px-6">
