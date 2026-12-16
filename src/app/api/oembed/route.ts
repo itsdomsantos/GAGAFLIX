@@ -29,7 +29,10 @@ export async function GET(request: Request) {
   }
 
   try {
-    const res = await fetch(endpoint, { headers: { accept: "application/json" } });
+    const res = await fetch(endpoint, {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    });
     if (!res.ok) throw new Error(`oembed ${res.status}`);
     const data = (await res.json()) as {
       title?: string;

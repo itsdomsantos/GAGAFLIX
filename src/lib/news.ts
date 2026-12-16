@@ -59,10 +59,50 @@ export interface ArticlePreview {
  * the source can't be reached or exposes no preview, so the reader falls back
  * to a branded placeholder.
  */
+/** Anti-SSRF guard: allow only public https:// hostnames, never localhost or private IPs. */
+function isSafePublicHttpsUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:") return false;
+    const host = u.hostname.toLowerCase();
+    if (
+      host === "localhost" ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal") ||
+      host === "::1" ||
+      host.startsWith("fc") ||
+      host.startsWith("fd") ||
+      host.startsWith("fe80:")
+    ) {
+      return false;
+    }
+    // Block raw IPv4 private/loopback/link-local ranges
+    const ip = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (ip) {
+      const [a, b] = [Number(ip[1]), Number(ip[2])];
+      if (
+        a === 0 ||
+        a === 10 ||
+        a === 127 ||
+        (a === 169 && b === 254) ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168)
+      ) {
+        return false;
+      }
+    }
+    return host.includes(".");
+  } catch {
+    return false;
+  }
+}
+
 export async function getArticlePreview(url: string): Promise<ArticlePreview> {
+  if (!isSafePublicHttpsUrl(url)) return { image: null, description: null };
   try {
     const res = await fetch(url, {
       next: { revalidate: 3600 },
+      signal: AbortSignal.timeout(8000),
       headers: { "user-agent": "Mozilla/5.0 (compatible; GagaflixBot/1.0)" },
     });
     if (!res.ok) return { image: null, description: null };

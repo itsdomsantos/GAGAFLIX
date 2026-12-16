@@ -28,7 +28,10 @@ export async function classifyVideo(url: string): Promise<VideoHealth> {
   if (!endpoint) return "unknown";
 
   try {
-    const res = await fetch(endpoint, { headers: { accept: "application/json" } });
+    const res = await fetch(endpoint, {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    });
     if (res.ok) return "live";
     if (res.status === 404) return "removed";
     if (res.status === 401 || res.status === 403) return "unplayable";

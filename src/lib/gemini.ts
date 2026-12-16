@@ -18,7 +18,9 @@ let cached: string | null = null;
 
 /** Lista os modelos que suportam generateContent (sem o prefixo "models/"). */
 export async function listGenerateModels(key: string): Promise<string[]> {
-  const res = await fetch(`${LIST_URL}?key=${key}&pageSize=200`);
+  const res = await fetch(`${LIST_URL}?pageSize=200`, {
+    headers: { "x-goog-api-key": key },
+  });
   if (!res.ok) return [];
   const data = (await res.json()) as { models?: ApiModel[] };
   return (data.models ?? [])

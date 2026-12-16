@@ -37,6 +37,8 @@ html {
   scrollbar-gutter: stable;
   scrollbar-color: #2c2c36 #0a0a0d;
   scrollbar-width: thin;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 ::-webkit-scrollbar {
@@ -63,6 +65,18 @@ body {
   background-attachment: fixed;
   color: var(--text);
   font-family: var(--font-archivo), system-ui, sans-serif;
+  max-width: 100%;
+  overflow-x: clip;
+  touch-action: manipulation;
+}
+
+/* Evita o auto-zoom involuntário do iOS Safari ao focar inputs em ecrãs táteis */
+@media (pointer: coarse), (max-width: 900px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
 }
 
 /* Netflix-style giant hollow Chrome-Gothic Top 10 numerals */

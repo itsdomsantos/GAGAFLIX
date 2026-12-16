@@ -5,6 +5,7 @@ import EraTheme from "@/components/EraTheme";
 import Row from "@/components/Row";
 import WatchStage, { type SetlistNavItem } from "@/components/WatchStage";
 import { getEras, getSetlist, getTour, getVideo, getVideos } from "@/lib/data";
+import { hasSupabase } from "@/lib/supabase";
 import { heroThumbnail, parseSource } from "@/lib/player";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 import { VIDEO_TYPE_LABELS, type Era, type Video } from "@/lib/types";
@@ -13,6 +14,13 @@ export const revalidate = 60;
 
 const loadVideo = cache(getVideo);
 const loadEras = cache(getEras);
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SEED_ID_RE = /^[a-z0-9-]{2,64}$/i;
+
+function isValidVideoId(id: string): boolean {
+  return hasSupabase ? UUID_RE.test(id) : UUID_RE.test(id) || SEED_ID_RE.test(id);
+}
 
 /** One plain sentence built only from the catalogue's own fields. */
 function describe(video: Video, era: Era | null): string {
@@ -28,6 +36,7 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
+  if (!isValidVideoId(id)) return { title: "Video not found" };
   const [video, eras] = await Promise.all([loadVideo(id), loadEras()]);
   if (!video) return { title: "Video not found" };
   const era = eras.find((e) => e.slug === video.era_slug) ?? null;
@@ -83,6 +92,7 @@ export default async function WatchPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  if (!isValidVideoId(id)) notFound();
   const [video, videos, eras] = await Promise.all([
     loadVideo(id),
     getVideos(),
