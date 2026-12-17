@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getTours } from "@/lib/data";
 import type { Tour } from "@/lib/types";
 
-export const revalidate = 60;
+export const revalidate = 21600;
 
 export const metadata = { title: "Tours" };
 

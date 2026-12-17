@@ -24,11 +24,9 @@ interface Row {
  */
 export async function GET(request: Request) {
   const secret = process.env.CRON_SECRET;
-  if (secret) {
-    const auth = request.headers.get("authorization");
-    if (auth !== `Bearer ${secret}`) {
-      return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
-    }
+  const auth = request.headers.get("authorization");
+  if (!secret || auth !== `Bearer ${secret}`) {
+    return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
 
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -55,33 +53,38 @@ export async function GET(request: Request) {
   let flagged = 0;
   let cleared = 0;
 
-  for (const v of rows) {
-    const status = await classifyVideo(v.url);
+  const BATCH = 10;
+  for (let i = 0; i < rows.length; i += BATCH) {
+    const slice = rows.slice(i, i + BATCH);
+    await Promise.all(
+      slice.map(async (v) => {
+        const status = await classifyVideo(v.url);
 
-    if (status === "removed" || status === "unplayable") {
-      if (!v.unavailable_since) {
-        await admin
-          .from("videos")
-          .update({ unavailable_since: now, unavailable_reason: status, last_checked: now })
-          .eq("id", v.id);
-        flagged++;
-      } else {
-        await admin.from("videos").update({ last_checked: now }).eq("id", v.id);
-      }
-    } else if (status === "live") {
-      if (v.unavailable_since) {
-        await admin
-          .from("videos")
-          .update({ unavailable_since: null, unavailable_reason: null, last_checked: now })
-          .eq("id", v.id);
-        cleared++;
-      } else {
-        await admin.from("videos").update({ last_checked: now }).eq("id", v.id);
-      }
-    } else {
-      // unknown — leave the flag as-is, just record the check.
-      await admin.from("videos").update({ last_checked: now }).eq("id", v.id);
-    }
+        if (status === "removed" || status === "unplayable") {
+          if (!v.unavailable_since) {
+            await admin
+              .from("videos")
+              .update({ unavailable_since: now, unavailable_reason: status, last_checked: now })
+              .eq("id", v.id);
+            flagged++;
+          } else {
+            await admin.from("videos").update({ last_checked: now }).eq("id", v.id);
+          }
+        } else if (status === "live") {
+          if (v.unavailable_since) {
+            await admin
+              .from("videos")
+              .update({ unavailable_since: null, unavailable_reason: null, last_checked: now })
+              .eq("id", v.id);
+            cleared++;
+          } else {
+            await admin.from("videos").update({ last_checked: now }).eq("id", v.id);
+          }
+        } else {
+          await admin.from("videos").update({ last_checked: now }).eq("id", v.id);
+        }
+      }),
+    );
   }
 
   return NextResponse.json({ ok: true, checked: rows.length, flagged, cleared });

@@ -4,7 +4,7 @@ import { getEras, getTimeline, getVideos } from "@/lib/data";
 import { autoThumbnail } from "@/lib/player";
 import type { Video } from "@/lib/types";
 
-export const revalidate = 120;
+export const revalidate = 21600;
 
 export const metadata = {
   title: "Timeline",

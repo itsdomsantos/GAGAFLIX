@@ -9,7 +9,7 @@ import { getEra, getVideos } from "@/lib/data";
 import { heroThumbnail } from "@/lib/player";
 import { VIDEO_TYPES, VIDEO_TYPE_LABELS } from "@/lib/types";
 
-export const revalidate = 60;
+export const revalidate = 21600;
 
 const loadEra = cache(getEra);
 const loadVideos = cache(getVideos);

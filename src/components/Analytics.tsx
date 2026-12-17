@@ -45,6 +45,13 @@ export default function Analytics() {
   useEffect(() => {
     if (!hasSupabase || !pathname) return;
     if (pathname.startsWith("/admin")) return;
+    // Skip automated browsers / crawlers so they don't burn Serverless Function invocations.
+    if (
+      typeof navigator !== "undefined" &&
+      (navigator.webdriver || /bot|crawl|spider|slurp|headless|lighthouse/i.test(navigator.userAgent))
+    ) {
+      return;
+    }
 
     // Fire-and-forget; a failed request must never disturb the visitor.
     fetch("/api/track", {

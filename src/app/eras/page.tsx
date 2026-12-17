@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getEras } from "@/lib/data";
 import type { Era } from "@/lib/types";
 
-export const revalidate = 60;
+export const revalidate = 21600;
 
 export const metadata = { title: "Eras" };
 

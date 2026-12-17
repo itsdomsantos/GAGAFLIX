@@ -4,7 +4,7 @@ import { TOGGLE_PAGES } from "@/lib/pages";
 import { SITE_URL } from "@/lib/site";
 
 // Rebuilt at most once an hour, so new videos reach Google without a deploy.
-export const revalidate = 3600;
+export const revalidate = 86400;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const [eras, tours, videos, hidden] = await Promise.all([

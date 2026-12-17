@@ -12,7 +12,7 @@ import { getEras, getFeatured, getMovies, getRecent, getTopVideos, getTours, get
 import { getNews } from "@/lib/news";
 import { VIDEO_TYPES, VIDEO_TYPE_LABELS } from "@/lib/types";
 
-export const revalidate = 60;
+export const revalidate = 3600;
 
 export default async function HomePage() {
   const [featured, videos, recent, topVideos, eras, tours, movies, news] = await Promise.all([
