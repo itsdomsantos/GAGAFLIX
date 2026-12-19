@@ -1,15 +1,27 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { parseSource } from "@/lib/player";
+import { parseSource, youtubeStartSeconds } from "@/lib/player";
 
 /**
  * O Player Camaleão: olha para o link do vídeo e carrega o player certo —
  * YouTube, Vimeo, Dailymotion, X/Twitter, Google Drive, Streamable, Archive.org,
  * Facebook, ficheiro direto (MP4/HLS) ou iframe genérico.
  */
-export default function Player({ url, title }: { url: string; title: string }) {
+export default function Player({
+  url,
+  title,
+  startSeconds,
+}: {
+  url: string;
+  title: string;
+  startSeconds?: number | null;
+}) {
   const source = parseSource(url);
+  const effectiveStart =
+    typeof startSeconds === "number" && Number.isFinite(startSeconds) && startSeconds >= 0
+      ? Math.floor(startSeconds)
+      : youtubeStartSeconds(url);
 
   switch (source.kind) {
     case "youtube":
@@ -17,6 +29,7 @@ export default function Player({ url, title }: { url: string; title: string }) {
         <YouTubeFrame
           id={source.id ?? ""}
           title={title}
+          startSeconds={effectiveStart}
         />
       );
     case "vimeo":
@@ -60,8 +73,20 @@ export default function Player({ url, title }: { url: string; title: string }) {
   }
 }
 
-function YouTubeFrame({ id, title }: { id: string; title: string }) {
+function YouTubeFrame({
+  id,
+  title,
+  startSeconds,
+}: {
+  id: string;
+  title: string;
+  startSeconds?: number | null;
+}) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const startParam =
+    typeof startSeconds === "number" && startSeconds > 0
+      ? `&start=${Math.floor(startSeconds)}`
+      : "";
 
   function requestMaxQuality() {
     const win = iframeRef.current?.contentWindow;
@@ -77,7 +102,7 @@ function YouTubeFrame({ id, title }: { id: string; title: string }) {
     <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-black ring-1 ring-line">
       <iframe
         ref={iframeRef}
-        src={`https://www.youtube-nocookie.com/embed/${id}?rel=0&color=white&autoplay=1&mute=0&playsinline=1&vq=hd2160&enablejsapi=1`}
+        src={`https://www.youtube-nocookie.com/embed/${id}?rel=0&color=white&autoplay=1&mute=0&playsinline=1&vq=hd2160&enablejsapi=1${startParam}`}
         title={title}
         onLoad={() => {
           requestMaxQuality();

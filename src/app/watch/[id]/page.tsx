@@ -105,26 +105,17 @@ export default async function WatchPage({
 
   // If this video belongs to a Tour, load its setlist so viewers get Prev/Next continuity!
   const tour = video.tour_slug ? await getTour(video.tour_slug) : null;
-  let prevSong: SetlistNavItem | null = null;
-  let nextSong: SetlistNavItem | null = null;
+  let setlistItems: SetlistNavItem[] = [];
   if (tour) {
     const setlist = await getSetlist(tour.slug);
-    const playable = setlist.filter((s): s is typeof s & { video_id: string } => Boolean(s.video_id));
-    const idx = playable.findIndex((s) => s.video_id === video.id);
-    if (idx > 0) {
-      prevSong = {
-        song: playable[idx - 1].song,
-        position: playable[idx - 1].position,
-        videoId: playable[idx - 1].video_id,
-      };
-    }
-    if (idx >= 0 && idx < playable.length - 1) {
-      nextSong = {
-        song: playable[idx + 1].song,
-        position: playable[idx + 1].position,
-        videoId: playable[idx + 1].video_id,
-      };
-    }
+    setlistItems = setlist
+      .filter((s): s is typeof s & { video_id: string } => Boolean(s.video_id))
+      .map((s) => ({
+        song: s.song,
+        position: s.position,
+        videoId: s.video_id,
+        startSeconds: typeof s.start_seconds === "number" ? s.start_seconds : null,
+      }));
   }
 
   const related = videos
@@ -147,8 +138,7 @@ export default async function WatchPage({
         video={video}
         era={era}
         tour={tour}
-        prevSong={prevSong}
-        nextSong={nextSong}
+        setlistItems={setlistItems}
       />
 
       <Row title="You'll also love" videos={related} accents={accents} />

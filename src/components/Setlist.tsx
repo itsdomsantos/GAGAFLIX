@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatTimestamp } from "@/lib/player";
 import type { TourSong } from "@/lib/types";
 
 /**
@@ -47,6 +48,15 @@ export default function Setlist({
           <ol className="overflow-hidden rounded-lg border border-line bg-surface">
             {group.songs.map((song) => {
               const playable = !!song.video_id && validVideoIds.has(song.video_id);
+              const hasTimestamp =
+                typeof song.start_seconds === "number" &&
+                Number.isFinite(song.start_seconds) &&
+                song.start_seconds >= 0;
+              const href =
+                playable && hasTimestamp
+                  ? `/watch/${song.video_id}?t=${Math.floor(song.start_seconds!)}`
+                  : `/watch/${song.video_id}`;
+
               const row = (
                 <>
                   <span
@@ -63,13 +73,20 @@ export default function Setlist({
                     {song.song}
                   </span>
                   {playable ? (
-                    <span
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-black transition-transform group-hover:scale-110"
-                      style={{ background: accent }}
-                    >
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                        <path d="M8 5v14l11-7L8 5Z" />
-                      </svg>
+                    <span className="flex shrink-0 items-center gap-3">
+                      {hasTimestamp && (
+                        <span className="font-mono text-xs tabular-nums text-muted">
+                          {formatTimestamp(song.start_seconds!)}
+                        </span>
+                      )}
+                      <span
+                        className="flex h-8 w-8 items-center justify-center rounded-full text-black transition-transform group-hover:scale-110"
+                        style={{ background: accent }}
+                      >
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <path d="M8 5v14l11-7L8 5Z" />
+                        </svg>
+                      </span>
                     </span>
                   ) : (
                     <span className="shrink-0 text-[10px] uppercase tracking-wider text-muted/60">
@@ -85,7 +102,7 @@ export default function Setlist({
               return playable ? (
                 <li key={song.id}>
                   <Link
-                    href={`/watch/${song.video_id}`}
+                    href={href}
                     className={`group ${base} transition-colors hover:bg-surface-2`}
                   >
                     {row}

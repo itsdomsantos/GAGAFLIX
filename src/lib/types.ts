@@ -107,6 +107,8 @@ export interface TourSong {
   /** Optional label — an act name, "interlude", "acoustic"… */
   note: string | null;
   video_id: string | null;
+  /** Optional start offset in seconds (for full-concert videos with chapter timestamps). */
+  start_seconds?: number | null;
 }
 
 export const VIDEO_TYPES: VideoType[] = ["live", "mv", "interview", "fashion", "doc"];

@@ -30,6 +30,44 @@ export function youtubeId(url: string): string | null {
   return null;
 }
 
+/** Parse a YouTube timestamp query/hash param (`t=288s`, `t=4m48s`, `start=288`, `t=1h2m3s`). */
+export function youtubeStartSeconds(url: string): number | null {
+  const raw =
+    url.match(/[?&#](?:t|start)=([0-9hms]+)/i)?.[1] ?? null;
+  if (!raw) return null;
+  if (/^\d+$/.test(raw)) {
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  }
+  const m = raw.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/i);
+  if (!m) return null;
+  const h = Number(m[1] || 0);
+  const min = Number(m[2] || 0);
+  const s = Number(m[3] || 0);
+  const total = h * 3600 + min * 60 + s;
+  return Number.isFinite(total) && total >= 0 ? total : null;
+}
+
+/** Return a canonical YouTube watch URL without timestamp/tracking params so full-concert tracks share one video row. */
+export function canonicalVideoUrl(url: string): string {
+  const clean = url.trim();
+  const id = youtubeId(clean);
+  if (id) return `https://www.youtube.com/watch?v=${id}`;
+  return clean;
+}
+
+/** Format seconds into `m:ss` or `h:mm:ss` (e.g., 288 -> "4:48", 3721 -> "1:02:01"). */
+export function formatTimestamp(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+  }
+  return `${m}:${String(sec).padStart(2, "0")}`;
+}
+
 export function parseSource(url: string): ParsedSource {
   const u = url.trim();
 

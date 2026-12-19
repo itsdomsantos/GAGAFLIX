@@ -246,13 +246,17 @@ create index if not exists tours_sort_idx on public.tours (sort);
 -- One line of a tour's setlist, in the exact performed order. video_id points
 -- at the performance to open when the row is tapped (null = greyed, awaiting a clip).
 create table if not exists public.tour_setlist (
-  id        uuid primary key default gen_random_uuid(),
-  tour_slug text not null references public.tours(slug) on update cascade on delete cascade,
-  position  integer not null default 0,
-  song      text not null,
-  note      text,
-  video_id  uuid references public.videos(id) on update cascade on delete set null
+  id            uuid primary key default gen_random_uuid(),
+  tour_slug     text not null references public.tours(slug) on update cascade on delete cascade,
+  position      integer not null default 0,
+  song          text not null,
+  note          text,
+  video_id      uuid references public.videos(id) on update cascade on delete set null,
+  start_seconds integer
 );
+
+-- If tour_setlist already exists, run just this line:
+-- alter table public.tour_setlist add column if not exists start_seconds integer;
 
 create index if not exists tour_setlist_tour_idx on public.tour_setlist (tour_slug, position);
 
@@ -284,30 +288,57 @@ insert into public.tours (slug, name, years, tagline, description, accent, era_s
   ('joanne-world-tour', 'Joanne World Tour', '2017 – 2018', 'A soul laid bare, arena by arena.', 'Following the Super Bowl LI halftime, an arena tour balancing the intimacy of Joanne with the anthems that made her.', '#e8a798', 'joanne', '[{"label":"Shows","value":"84"},{"label":"Gross","value":"$95M"}]', 6),
   ('enigma-jazz-piano', 'Enigma + Jazz & Piano', '2018 – 2024', 'The Las Vegas residency.', 'Two shows in one residency at the Park MGM: Enigma, a futuristic pop odyssey, and Jazz & Piano, the standards stripped back to voice and keys.', '#ff3e9a', 'chromatica', '[{"label":"Residency","value":"Las Vegas"},{"label":"Two shows","value":"Enigma · Jazz"}]', 7),
   ('the-chromatica-ball', 'The Chromatica Ball', '2022', 'Six chapters of a brutalist dream.', 'The stadium tour Chromatica always deserved — a monolithic, sci-fi cathedral staged across six acts, and one of 2022''s biggest tours.', '#ff3e9a', 'chromatica', '[{"label":"Shows","value":"20"},{"label":"Gross","value":"$112.4M"},{"label":"Attendance","value":"845k"}]', 8),
-  ('the-mayhem-ball', 'The Mayhem Ball', '2025 – now', 'Of velvet, vice and a gothic dream.', 'The chrome-gothic era live: a theatrical arena show in four acts and an encore, threading MAYHEM through the whole Gaga canon.', '#e04e20', 'mayhem', '[{"label":"Premiere","value":"2025"},{"label":"Acts","value":"4 + encore"},{"label":"Status","value":"On tour"}]', 9)
+  ('the-mayhem-ball', 'The Mayhem Ball', '2025 – 2026', 'Of velvet, vice and a gothic dream.', 'The chrome-gothic era live: a theatrical arena show in four acts, a finale and an encore, threading MAYHEM through the whole Gaga canon.', '#e04e20', 'mayhem', '[{"label":"Years","value":"2025–2026"},{"label":"Acts","value":"4 + finale & encore"},{"label":"Status","value":"Completed"}]', 9)
 on conflict (slug) do nothing;
 
--- Pilot setlist: The Mayhem Ball (2025). Order/acts are a starting point —
--- confirm them and attach the right performances (set video_id) in /admin.
-insert into public.tour_setlist (tour_slug, position, song, note) values
-  ('the-mayhem-ball', 1, 'Bloody Mary', 'Act I — Of Velvet and Vice'),
-  ('the-mayhem-ball', 2, 'Abracadabra', 'Act I — Of Velvet and Vice'),
-  ('the-mayhem-ball', 3, 'Judas', 'Act I — Of Velvet and Vice'),
-  ('the-mayhem-ball', 4, 'Scheiße', 'Act I — Of Velvet and Vice'),
-  ('the-mayhem-ball', 5, 'Garden of Eden', 'Act I — Of Velvet and Vice'),
-  ('the-mayhem-ball', 6, 'Poker Face', 'Act II — And She Fell Into a Gothic Dream'),
-  ('the-mayhem-ball', 7, 'Perfect Celebrity', 'Act II — And She Fell Into a Gothic Dream'),
-  ('the-mayhem-ball', 8, 'Disease', 'Act II — And She Fell Into a Gothic Dream'),
-  ('the-mayhem-ball', 9, 'Paparazzi', 'Act II — And She Fell Into a Gothic Dream'),
-  ('the-mayhem-ball', 10, 'Alejandro', 'Act III — The Beautiful Nightmare'),
-  ('the-mayhem-ball', 11, 'The Edge of Glory', 'Act III — The Beautiful Nightmare'),
-  ('the-mayhem-ball', 12, 'Shadow of a Man', 'Act III — The Beautiful Nightmare'),
-  ('the-mayhem-ball', 13, 'Die With a Smile', 'Act III — The Beautiful Nightmare'),
-  ('the-mayhem-ball', 14, 'How Bad Do U Want Me', 'Act IV — Every Chessboard Has Two Queens'),
-  ('the-mayhem-ball', 15, 'Vanish Into You', 'Act IV — Every Chessboard Has Two Queens'),
-  ('the-mayhem-ball', 16, 'Killah', 'Act IV — Every Chessboard Has Two Queens'),
-  ('the-mayhem-ball', 17, 'Zombieboy', 'Act IV — Every Chessboard Has Two Queens'),
-  ('the-mayhem-ball', 18, 'Bad Romance', 'Encore');
+-- Pilot setlist: The Mayhem Ball (2025–2026). See supabase/mayhem_ball_setlist.sql
+-- to link all 45 chapter timestamps to the full concert video in an existing DB.
+insert into public.tour_setlist (tour_slug, position, song, note, start_seconds) values
+  ('the-mayhem-ball', 1, 'Opening Credits', 'Opening', 0),
+  ('the-mayhem-ball', 2, 'Manifesto of MAYHEM', 'Opening', 88),
+  ('the-mayhem-ball', 3, 'Operatic Aria', 'Opening', 173),
+  ('the-mayhem-ball', 4, 'Overture', 'Act I — Of Velvet and Vice', 244),
+  ('the-mayhem-ball', 5, 'Bloody Mary', 'Act I — Of Velvet and Vice', 288),
+  ('the-mayhem-ball', 6, 'Abracadabra', 'Act I — Of Velvet and Vice', 378),
+  ('the-mayhem-ball', 7, 'Judas', 'Act I — Of Velvet and Vice', 604),
+  ('the-mayhem-ball', 8, 'Aura', 'Act I — Of Velvet and Vice', 743),
+  ('the-mayhem-ball', 9, 'Scheiße', 'Act I — Of Velvet and Vice', 802),
+  ('the-mayhem-ball', 10, 'Garden of Eden', 'Act I — Of Velvet and Vice', 1000),
+  ('the-mayhem-ball', 11, 'Mother MAYHEM Speech', 'Act I — Of Velvet and Vice', 1286),
+  ('the-mayhem-ball', 12, 'Poker Face', 'Act I — Of Velvet and Vice', 1330),
+  ('the-mayhem-ball', 13, 'Off With Her Head (Interlude)', 'Act I — Of Velvet and Vice', 1577),
+  ('the-mayhem-ball', 14, 'Abracadabra (Gesaffelstein Remix) (Interlude)', 'Act I — Of Velvet and Vice', 1653),
+  ('the-mayhem-ball', 15, 'Gothic Band Jam (Interlude)', 'Act I — Of Velvet and Vice', 1782),
+  ('the-mayhem-ball', 16, 'Perfect Celebrity', 'Act II — And She Fell Into a Gothic Dream', 1833),
+  ('the-mayhem-ball', 17, 'Disease', 'Act II — And She Fell Into a Gothic Dream', 2001),
+  ('the-mayhem-ball', 18, 'Paparazzi', 'Act II — And She Fell Into a Gothic Dream', 2273),
+  ('the-mayhem-ball', 19, 'LoveGame', 'Act II — And She Fell Into a Gothic Dream', 2596),
+  ('the-mayhem-ball', 20, 'Alejandro', 'Act II — And She Fell Into a Gothic Dream', 2827),
+  ('the-mayhem-ball', 21, 'The Beast', 'Act II — And She Fell Into a Gothic Dream', 2991),
+  ('the-mayhem-ball', 22, 'Gothic Metal Jam (Interlude)', 'Act II — And She Fell Into a Gothic Dream', 3226),
+  ('the-mayhem-ball', 23, 'Gesaffelstein x Tosh Jam (Interlude)', 'Act II — And She Fell Into a Gothic Dream', 3368),
+  ('the-mayhem-ball', 24, 'Killah', 'Act III — The Beautiful Nightmare That Knows Her Name', 3477),
+  ('the-mayhem-ball', 25, 'Zombieboy', 'Act III — The Beautiful Nightmare That Knows Her Name', 3721),
+  ('the-mayhem-ball', 26, 'The Dead Dance', 'Act III — The Beautiful Nightmare That Knows Her Name', 3953),
+  ('the-mayhem-ball', 27, 'LoveDrug', 'Act III — The Beautiful Nightmare That Knows Her Name', 4230),
+  ('the-mayhem-ball', 28, 'Applause', 'Act III — The Beautiful Nightmare That Knows Her Name', 4411),
+  ('the-mayhem-ball', 29, 'Just Dance', 'Act III — The Beautiful Nightmare That Knows Her Name', 4525),
+  ('the-mayhem-ball', 30, 'Dance or Die (Interlude)', 'Act III — The Beautiful Nightmare That Knows Her Name', 4653),
+  ('the-mayhem-ball', 31, 'Shadow of a Man', 'Act IV — Every Chessboard Has Two Queens', 4785),
+  ('the-mayhem-ball', 32, 'Kill for Love', 'Act IV — Every Chessboard Has Two Queens', 5016),
+  ('the-mayhem-ball', 33, 'Summerboy', 'Act IV — Every Chessboard Has Two Queens', 5168),
+  ('the-mayhem-ball', 34, 'Born This Way', 'Act IV — Every Chessboard Has Two Queens', 5296),
+  ('the-mayhem-ball', 35, 'Million Reasons', 'Act IV — Every Chessboard Has Two Queens', 5662),
+  ('the-mayhem-ball', 36, 'Shallow', 'Act IV — Every Chessboard Has Two Queens', 5874),
+  ('the-mayhem-ball', 37, 'Die With a Smile', 'Act IV — Every Chessboard Has Two Queens', 6128),
+  ('the-mayhem-ball', 38, 'Dance in the Dark (Acoustic)', 'Act IV — Every Chessboard Has Two Queens', 6473),
+  ('the-mayhem-ball', 39, 'Is That Alright?', 'Act IV — Every Chessboard Has Two Queens', 6770),
+  ('the-mayhem-ball', 40, 'Vanish Into You', 'Act IV — Every Chessboard Has Two Queens', 7022),
+  ('the-mayhem-ball', 41, 'Ambient Piano (Interlude)', 'Act IV — Every Chessboard Has Two Queens', 7271),
+  ('the-mayhem-ball', 42, 'Monsters Never Die', 'Act IV — Every Chessboard Has Two Queens', 7361),
+  ('the-mayhem-ball', 43, 'Bad Romance', 'Finale — Eternal Aria of the Monster Heart', 7391),
+  ('the-mayhem-ball', 44, 'Credits', 'Finale — Eternal Aria of the Monster Heart', 7770),
+  ('the-mayhem-ball', 45, 'How Bad Do U Want Me', 'Encore', 7857);
 
 -- ============================================================
 -- SITE SETTINGS — small key/value store for site-wide toggles.

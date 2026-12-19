@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import BackButton from "@/components/BackButton";
 import Player from "@/components/Player";
 import {
@@ -16,25 +17,67 @@ export interface SetlistNavItem {
   song: string;
   position: number;
   videoId: string;
+  startSeconds?: number | null;
+}
+
+function parseQueryTime(raw: string | null): number | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/s$/i, "");
+  if (!/^\d+$/.test(cleaned)) return null;
+  const n = Number(cleaned);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+function setlistHref(item: SetlistNavItem): string {
+  if (typeof item.startSeconds === "number" && item.startSeconds >= 0) {
+    return `/watch/${item.videoId}?t=${Math.floor(item.startSeconds)}`;
+  }
+  return `/watch/${item.videoId}`;
+}
+
+function QueryTimeSync({ onTime }: { onTime: (t: number | null) => void }) {
+  const searchParams = useSearchParams();
+  const raw = searchParams.get("t");
+  useEffect(() => {
+    onTime(parseQueryTime(raw));
+  }, [raw, onTime]);
+  return null;
 }
 
 export default function WatchStage({
   video,
   era,
   tour,
-  prevSong,
-  nextSong,
+  setlistItems = [],
 }: {
   video: Video;
   era: Era | null;
   tour: Tour | null;
-  prevSong: SetlistNavItem | null;
-  nextSong: SetlistNavItem | null;
+  setlistItems?: SetlistNavItem[];
 }) {
   const [theater, setTheater] = useState(false);
   const [inList, setInList] = useState(false);
   const [copied, setCopied] = useState(false);
   const [reportState, setReportState] = useState<"idle" | "sending" | "done" | "error">("idle");
+  const [queryStart, setQueryStart] = useState<number | null>(null);
+
+  // Match the active setlist row (supports both 1-video-per-song and shared full-concert chapters)
+  const matchingIdx = (() => {
+    if (!setlistItems.length) return -1;
+    if (queryStart != null) {
+      const exact = setlistItems.findIndex(
+        (s) => s.videoId === video.id && s.startSeconds === queryStart,
+      );
+      if (exact >= 0) return exact;
+    }
+    return setlistItems.findIndex((s) => s.videoId === video.id);
+  })();
+  const currentSong = matchingIdx >= 0 ? setlistItems[matchingIdx] : null;
+  const prevSong = matchingIdx > 0 ? setlistItems[matchingIdx - 1] : null;
+  const nextSong =
+    matchingIdx >= 0 && matchingIdx < setlistItems.length - 1
+      ? setlistItems[matchingIdx + 1]
+      : null;
 
   // Sync My List state & track real visibility-aware playback progress
   useEffect(() => {
@@ -120,6 +163,10 @@ export default function WatchStage({
 
   return (
     <>
+      <Suspense fallback={null}>
+        <QueryTimeSync onTime={setQueryStart} />
+      </Suspense>
+
       {theater && (
         <div
           onClick={() => setTheater(false)}
@@ -151,12 +198,12 @@ export default function WatchStage({
           </button>
         </div>
 
-        <Player url={video.url} title={video.title} />
+        <Player url={video.url} title={video.title} startSeconds={queryStart} />
 
         {/* Tour Setlist Continuity Bar (Previous / Next song) */}
         {tour && (prevSong || nextSong) && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface/90 px-4 py-3">
-            <div className="flex items-center gap-2 text-xs text-muted">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
               <span
                 className="h-2 w-2 rounded-full"
                 style={{ backgroundColor: tour.accent }}
@@ -168,11 +215,16 @@ export default function WatchStage({
                 {tour.name}
               </Link>
               <span>· Setlist</span>
+              {currentSong && (
+                <span className="text-text/80">
+                  · #{currentSong.position} {currentSong.song}
+                </span>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {prevSong && (
                 <Link
-                  href={`/watch/${prevSong.videoId}`}
+                  href={setlistHref(prevSong)}
                   className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface-2 px-3 py-1.5 text-xs text-muted transition-colors hover:border-accent hover:text-text"
                 >
                   ‹ #{prevSong.position} {prevSong.song}
@@ -180,7 +232,7 @@ export default function WatchStage({
               )}
               {nextSong && (
                 <Link
-                  href={`/watch/${nextSong.videoId}`}
+                  href={setlistHref(nextSong)}
                   className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-black transition-transform hover:scale-[1.02]"
                 >
                   Next: #{nextSong.position} {nextSong.song} ›

@@ -2,7 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { btnCls, btnGhostCls, inputCls, labelCls } from "@/components/admin/AdminShell";
-import { autoThumbnail, youtubeId } from "@/lib/player";
+import {
+  autoThumbnail,
+  canonicalVideoUrl,
+  formatTimestamp,
+  youtubeId,
+  youtubeStartSeconds,
+} from "@/lib/player";
 import { getBrowserClient } from "@/lib/supabase";
 import type { Era, Tour, TourSong, TourStat } from "@/lib/types";
 
@@ -47,6 +53,19 @@ function isHttpUrl(raw: string): boolean {
   } catch {
     return false;
   }
+}
+
+function parseTimestampInput(raw: string): number | null {
+  const s = raw.trim();
+  if (!s) return null;
+  if (/^\d+$/.test(s)) return Number(s);
+  const parts = s.split(":").map((p) => p.trim());
+  if (parts.length < 2 || parts.length > 3 || parts.some((p) => !/^\d+$/.test(p))) {
+    return null;
+  }
+  const nums = parts.map(Number);
+  if (nums.length === 2) return nums[0] * 60 + nums[1];
+  return nums[0] * 3600 + nums[1] * 60 + nums[2];
 }
 
 function findMatchingVideo(url: string, list: VideoOption[]): VideoOption | undefined {
@@ -317,9 +336,10 @@ export default function AdminTours() {
 type EditableSong = TourSong & {
   linkMode: "gallery" | "url";
   directUrl: string;
+  startInput: string;
 };
 
-/** Modal setlist editor for one tour: reorder songs with ↑/↓, pick a gallery video or paste a direct link. */
+/** Modal setlist editor for one tour: reorder songs with ↑/↓, pick a gallery video or paste a direct link (with optional timestamp). */
 function SetlistEditor({
   tour,
   videos,
@@ -346,6 +366,10 @@ function SetlistEditor({
       ...row,
       linkMode: "gallery" as const,
       directUrl: "",
+      startInput:
+        typeof row.start_seconds === "number" && Number.isFinite(row.start_seconds)
+          ? formatTimestamp(row.start_seconds)
+          : "",
     }));
     setSongs(list);
   }, [tour.slug]);
@@ -371,8 +395,10 @@ function SetlistEditor({
         song: "",
         note: "",
         video_id: null,
+        start_seconds: null,
         linkMode: "gallery",
         directUrl: "",
+        startInput: "",
       },
     ]);
   }
@@ -401,6 +427,16 @@ function SetlistEditor({
     }
   }
 
+  function handleDirectUrlChange(i: number, value: string) {
+    const cur = songs[i];
+    const detected = youtubeStartSeconds(value);
+    const patch: Partial<EditableSong> = { directUrl: value };
+    if (detected !== null && !cur.startInput.trim()) {
+      patch.startInput = formatTimestamp(detected);
+    }
+    update(i, patch);
+  }
+
   function move(i: number, delta: -1 | 1) {
     const j = i + delta;
     if (j < 0 || j >= songs.length) return;
@@ -422,6 +458,13 @@ function SetlistEditor({
         setBusy(false);
         return;
       }
+      if (s.startInput.trim() && parseTimestampInput(s.startInput) === null) {
+        setError(
+          `Tempo inválido na música “${s.song.trim()}”. Usa mm:ss (ex: 4:48), h:mm:ss (ex: 1:02:01) ou segundos.`,
+        );
+        setBusy(false);
+        return;
+      }
     }
 
     const supabase = getBrowserClient();
@@ -432,6 +475,7 @@ function SetlistEditor({
       song: string;
       note: string | null;
       video_id: string | null;
+      start_seconds: number | null;
     }[] = [];
 
     let createdAnyVideo = false;
@@ -439,20 +483,29 @@ function SetlistEditor({
     for (let i = 0; i < activeSongs.length; i++) {
       const s = activeSongs[i];
       let videoId: string | null = s.video_id || null;
+      let startSec = parseTimestampInput(s.startInput);
 
       if (s.linkMode === "url") {
-        const cleanUrl = s.directUrl.trim();
-        if (!cleanUrl) {
+        const rawUrl = s.directUrl.trim();
+        if (!rawUrl) {
           videoId = null;
         } else {
+          const urlTs = youtubeStartSeconds(rawUrl);
+          if (startSec === null && urlTs !== null) {
+            startSec = urlTs;
+          }
+          const cleanUrl = canonicalVideoUrl(rawUrl);
           const existing = findMatchingVideo(cleanUrl, knownVideos);
           if (existing) {
             videoId = existing.id;
           } else {
+            const isChapter = startSec !== null;
             const { data: created, error: createErr } = await supabase
               .from("videos")
               .insert({
-                title: `${s.song.trim()} — ${tour.name}`,
+                title: isChapter
+                  ? `${tour.name} — Full Concert`
+                  : `${s.song.trim()} — ${tour.name}`,
                 url: cleanUrl,
                 type: "live",
                 era_slug: tour.era_slug || null,
@@ -487,6 +540,7 @@ function SetlistEditor({
         song: s.song.trim(),
         note: s.note?.trim() || null,
         video_id: videoId,
+        start_seconds: videoId ? startSec : null,
       });
     }
 
@@ -497,7 +551,17 @@ function SetlistEditor({
       return;
     }
     if (resolvedRows.length) {
-      const ins = await supabase.from("tour_setlist").insert(resolvedRows);
+      const hasAnyStart = resolvedRows.some((r) => r.start_seconds !== null);
+      const payload = hasAnyStart
+        ? resolvedRows
+        : resolvedRows.map((r) => ({
+            tour_slug: r.tour_slug,
+            position: r.position,
+            song: r.song,
+            note: r.note,
+            video_id: r.video_id,
+          }));
+      const ins = await supabase.from("tour_setlist").insert(payload);
       if (ins.error) {
         setError(`Não foi possível guardar: ${ins.error.message}`);
         setBusy(false);
@@ -518,7 +582,7 @@ function SetlistEditor({
           <button className={btnGhostCls} onClick={onClose}>Fechar</button>
         </div>
         <p className="mt-2 text-xs text-muted">
-          As músicas aparecem por esta ordem. Usa ↑/↓ para reordenar e escolhe um vídeo da galeria ou cola um link direto (YouTube, Vimeo, Drive…) para tornar a música clicável.
+          As músicas aparecem por esta ordem. Usa ↑/↓ para reordenar e escolhe um vídeo da galeria ou cola um link direto (YouTube com ou sem timestamp &t=, Vimeo, Drive…).
         </p>
 
         <div className="mt-4">
@@ -546,6 +610,7 @@ function SetlistEditor({
             const matchedUrlVideo =
               s.linkMode === "url" && trimmedUrl ? findMatchingVideo(trimmedUrl, videos) : undefined;
             const urlValid = !trimmedUrl || isHttpUrl(trimmedUrl);
+            const tsValid = !s.startInput.trim() || parseTimestampInput(s.startInput) !== null;
 
             return (
               <div key={s.id} className="rounded-md border border-line bg-surface-2 p-3">
@@ -580,8 +645,21 @@ function SetlistEditor({
                   </button>
                 </div>
                 <div className="mt-2 grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
-                  <input className={inputCls} value={s.note ?? ""} placeholder="Ato / nota (opcional)"
-                    onChange={(e) => update(i, { note: e.target.value })} />
+                  <div className="space-y-1.5">
+                    <input className={inputCls} value={s.note ?? ""} placeholder="Ato / nota (opcional)"
+                      onChange={(e) => update(i, { note: e.target.value })} />
+                    <input
+                      className={inputCls}
+                      value={s.startInput}
+                      onChange={(e) => update(i, { startInput: e.target.value })}
+                      placeholder="Início no vídeo (opcional, ex: 4:48)"
+                    />
+                    {!tsValid && (
+                      <p className="text-[11px] text-accent">
+                        Usa mm:ss (ex: 4:48) ou h:mm:ss (ex: 1:02:01)
+                      </p>
+                    )}
+                  </div>
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-1.5">
                       <button
@@ -621,8 +699,8 @@ function SetlistEditor({
                           type="url"
                           className={inputCls}
                           value={s.directUrl}
-                          onChange={(e) => update(i, { directUrl: e.target.value })}
-                          placeholder="https://www.youtube.com/watch?v=…"
+                          onChange={(e) => handleDirectUrlChange(i, e.target.value)}
+                          placeholder="https://www.youtube.com/watch?v=…&t=288s"
                         />
                         {trimmedUrl && !urlValid && (
                           <p className="text-[11px] text-accent">
