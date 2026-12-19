@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { btnCls, btnGhostCls, inputCls, labelCls } from "@/components/admin/AdminShell";
+import { autoThumbnail, youtubeId } from "@/lib/player";
 import { getBrowserClient } from "@/lib/supabase";
 import type { Era, Tour, TourSong, TourStat } from "@/lib/types";
 
@@ -37,7 +38,27 @@ const empty: FormState = {
   sort: 99,
 };
 
-type VideoOption = { id: string; title: string };
+type VideoOption = { id: string; title: string; url: string };
+
+function isHttpUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw.trim());
+    return u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function findMatchingVideo(url: string, list: VideoOption[]): VideoOption | undefined {
+  const clean = url.trim();
+  if (!clean) return undefined;
+  const yt = youtubeId(clean);
+  return list.find((v) => {
+    if (v.url.trim() === clean) return true;
+    if (yt && youtubeId(v.url) === yt) return true;
+    return false;
+  });
+}
 
 export default function AdminTours() {
   const [tours, setTours] = useState<Tour[]>([]);
@@ -52,7 +73,7 @@ export default function AdminTours() {
     const supabase = getBrowserClient();
     const [{ data: t }, { data: v }, { data: e }] = await Promise.all([
       supabase.from("tours").select("*").order("sort"),
-      supabase.from("videos").select("id, title").order("date", { ascending: false }),
+      supabase.from("videos").select("id, title, url").order("date", { ascending: false }),
       supabase.from("eras").select("*").order("sort"),
     ]);
     setTours((t as Tour[]) ?? []);
@@ -285,6 +306,7 @@ export default function AdminTours() {
         <SetlistEditor
           tour={setlistFor}
           videos={videos}
+          onSaved={load}
           onClose={() => setSetlistFor(null)}
         />
       )}
@@ -292,17 +314,24 @@ export default function AdminTours() {
   );
 }
 
-/** Modal setlist editor for one tour: reorder songs with ↑/↓ and filter videos quickly. */
+type EditableSong = TourSong & {
+  linkMode: "gallery" | "url";
+  directUrl: string;
+};
+
+/** Modal setlist editor for one tour: reorder songs with ↑/↓, pick a gallery video or paste a direct link. */
 function SetlistEditor({
   tour,
   videos,
+  onSaved,
   onClose,
 }: {
   tour: Tour;
   videos: VideoOption[];
+  onSaved: () => Promise<void>;
   onClose: () => void;
 }) {
-  const [songs, setSongs] = useState<TourSong[]>([]);
+  const [songs, setSongs] = useState<EditableSong[]>([]);
   const [videoSearch, setVideoSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -313,7 +342,12 @@ function SetlistEditor({
       .select("*")
       .eq("tour_slug", tour.slug)
       .order("position");
-    setSongs((data as TourSong[]) ?? []);
+    const list = ((data as TourSong[]) ?? []).map((row) => ({
+      ...row,
+      linkMode: "gallery" as const,
+      directUrl: "",
+    }));
+    setSongs(list);
   }, [tour.slug]);
 
   useEffect(() => {
@@ -330,14 +364,41 @@ function SetlistEditor({
     const nextPos = songs.length ? Math.max(...songs.map((s) => s.position)) + 1 : 1;
     setSongs([
       ...songs,
-      { id: `new-${Date.now()}`, tour_slug: tour.slug, position: nextPos, song: "", note: "", video_id: null },
+      {
+        id: `new-${Date.now()}`,
+        tour_slug: tour.slug,
+        position: nextPos,
+        song: "",
+        note: "",
+        video_id: null,
+        linkMode: "gallery",
+        directUrl: "",
+      },
     ]);
   }
 
-  function update(i: number, patch: Partial<TourSong>) {
+  function update(i: number, patch: Partial<EditableSong>) {
     const next = [...songs];
     next[i] = { ...next[i], ...patch };
     setSongs(next);
+  }
+
+  function switchMode(i: number, mode: "gallery" | "url") {
+    const cur = songs[i];
+    if (!cur || cur.linkMode === mode) return;
+    if (mode === "url") {
+      const selectedVideo = cur.video_id ? videos.find((v) => v.id === cur.video_id) : null;
+      update(i, {
+        linkMode: "url",
+        directUrl: cur.directUrl || selectedVideo?.url || "",
+      });
+    } else {
+      const matched = findMatchingVideo(cur.directUrl, videos);
+      update(i, {
+        linkMode: "gallery",
+        video_id: matched ? matched.id : cur.video_id,
+      });
+    }
   }
 
   function move(i: number, delta: -1 | 1) {
@@ -353,24 +414,90 @@ function SetlistEditor({
   async function saveAll() {
     setBusy(true);
     setError(null);
+    const activeSongs = songs.filter((s) => s.song.trim());
+
+    for (const s of activeSongs) {
+      if (s.linkMode === "url" && s.directUrl.trim() && !isHttpUrl(s.directUrl)) {
+        setError(`Link inválido na música “${s.song.trim()}”. Usa um URL a começar por https://`);
+        setBusy(false);
+        return;
+      }
+    }
+
     const supabase = getBrowserClient();
+    const knownVideos: VideoOption[] = [...videos];
+    const resolvedRows: {
+      tour_slug: string;
+      position: number;
+      song: string;
+      note: string | null;
+      video_id: string | null;
+    }[] = [];
+
+    let createdAnyVideo = false;
+
+    for (let i = 0; i < activeSongs.length; i++) {
+      const s = activeSongs[i];
+      let videoId: string | null = s.video_id || null;
+
+      if (s.linkMode === "url") {
+        const cleanUrl = s.directUrl.trim();
+        if (!cleanUrl) {
+          videoId = null;
+        } else {
+          const existing = findMatchingVideo(cleanUrl, knownVideos);
+          if (existing) {
+            videoId = existing.id;
+          } else {
+            const { data: created, error: createErr } = await supabase
+              .from("videos")
+              .insert({
+                title: `${s.song.trim()} — ${tour.name}`,
+                url: cleanUrl,
+                type: "live",
+                era_slug: tour.era_slug || null,
+                tour_slug: tour.slug,
+                event: tour.name,
+                date: null,
+                thumbnail_url: autoThumbnail({ url: cleanUrl, thumbnail_url: null }),
+                poster_url: null,
+                featured: false,
+                is_hero: false,
+              })
+              .select("id, title, url")
+              .single();
+            if (createErr || !created) {
+              setError(
+                `Não foi possível adicionar o link da música “${s.song.trim()}”: ${createErr?.message ?? "erro desconhecido"}`,
+              );
+              setBusy(false);
+              return;
+            }
+            const added = created as VideoOption;
+            knownVideos.unshift(added);
+            videoId = added.id;
+            createdAnyVideo = true;
+          }
+        }
+      }
+
+      resolvedRows.push({
+        tour_slug: tour.slug,
+        position: i + 1,
+        song: s.song.trim(),
+        note: s.note?.trim() || null,
+        video_id: videoId,
+      });
+    }
+
     const del = await supabase.from("tour_setlist").delete().eq("tour_slug", tour.slug);
     if (del.error) {
       setError(`Não foi possível guardar: ${del.error.message}`);
       setBusy(false);
       return;
     }
-    const rows = songs
-      .filter((s) => s.song.trim())
-      .map((s, i) => ({
-        tour_slug: tour.slug,
-        position: i + 1,
-        song: s.song.trim(),
-        note: s.note?.trim() || null,
-        video_id: s.video_id || null,
-      }));
-    if (rows.length) {
-      const ins = await supabase.from("tour_setlist").insert(rows);
+    if (resolvedRows.length) {
+      const ins = await supabase.from("tour_setlist").insert(resolvedRows);
       if (ins.error) {
         setError(`Não foi possível guardar: ${ins.error.message}`);
         setBusy(false);
@@ -378,6 +505,7 @@ function SetlistEditor({
       }
     }
     setBusy(false);
+    if (createdAnyVideo) await onSaved();
     await load();
     onClose();
   }
@@ -390,7 +518,7 @@ function SetlistEditor({
           <button className={btnGhostCls} onClick={onClose}>Fechar</button>
         </div>
         <p className="mt-2 text-xs text-muted">
-          As músicas aparecem por esta ordem. Usa ↑/↓ para reordenar e associa um vídeo para tornar a música clicável.
+          As músicas aparecem por esta ordem. Usa ↑/↓ para reordenar e escolhe um vídeo da galeria ou cola um link direto (YouTube, Vimeo, Drive…) para tornar a música clicável.
         </p>
 
         <div className="mt-4">
@@ -414,6 +542,11 @@ function SetlistEditor({
               selectedVideo && !filteredVideos.some((v) => v.id === selectedVideo.id)
                 ? [selectedVideo, ...filteredVideos]
                 : filteredVideos;
+            const trimmedUrl = s.directUrl.trim();
+            const matchedUrlVideo =
+              s.linkMode === "url" && trimmedUrl ? findMatchingVideo(trimmedUrl, videos) : undefined;
+            const urlValid = !trimmedUrl || isHttpUrl(trimmedUrl);
+
             return (
               <div key={s.id} className="rounded-md border border-line bg-surface-2 p-3">
                 <div className="flex items-center gap-2">
@@ -446,16 +579,69 @@ function SetlistEditor({
                     ✕
                   </button>
                 </div>
-                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="mt-2 grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
                   <input className={inputCls} value={s.note ?? ""} placeholder="Ato / nota (opcional)"
                     onChange={(e) => update(i, { note: e.target.value })} />
-                  <select className={inputCls} value={s.video_id ?? ""}
-                    onChange={(e) => update(i, { video_id: e.target.value || null })}>
-                    <option value="">— Sem vídeo ainda —</option>
-                    {options.map((v) => (
-                      <option key={v.id} value={v.id}>{v.title}</option>
-                    ))}
-                  </select>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => switchMode(i, "gallery")}
+                        className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                          s.linkMode === "gallery"
+                            ? "bg-accent text-black"
+                            : "border border-line text-muted hover:text-text"
+                        }`}
+                      >
+                        Galeria
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => switchMode(i, "url")}
+                        className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                          s.linkMode === "url"
+                            ? "bg-accent text-black"
+                            : "border border-line text-muted hover:text-text"
+                        }`}
+                      >
+                        Link direto
+                      </button>
+                    </div>
+                    {s.linkMode === "gallery" ? (
+                      <select className={inputCls} value={s.video_id ?? ""}
+                        onChange={(e) => update(i, { video_id: e.target.value || null })}>
+                        <option value="">— Sem vídeo ainda —</option>
+                        {options.map((v) => (
+                          <option key={v.id} value={v.id}>{v.title}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <>
+                        <input
+                          type="url"
+                          className={inputCls}
+                          value={s.directUrl}
+                          onChange={(e) => update(i, { directUrl: e.target.value })}
+                          placeholder="https://www.youtube.com/watch?v=…"
+                        />
+                        {trimmedUrl && !urlValid && (
+                          <p className="text-[11px] text-accent">
+                            Insere um link válido a começar por https://
+                          </p>
+                        )}
+                        {trimmedUrl && urlValid && matchedUrlVideo && (
+                          <p className="truncate text-[11px] text-muted">
+                            Já na galeria: “{matchedUrlVideo.title}” (será associado automaticamente).
+                          </p>
+                        )}
+                        {trimmedUrl && urlValid && !matchedUrlVideo && (
+                          <p className="text-[11px] text-muted">
+                            Novo vídeo será criado na galeria (Live · {tour.name}) ao guardar.
+                          </p>
+                        )}
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
             );
